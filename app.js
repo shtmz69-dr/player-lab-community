@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  var STORE_KEY = 'plc-demo-v1';
+  var STORE_KEY = 'plc-demo-v2';
   var PARTS = ['Dr', 'Ba', 'Gt', 'Key', 'Vo'];
   var PART_OPTIONS = ['Dr', 'Ba', 'Gt', 'Key', 'Vo', 'その他'];
   var LEVELS = ['はじめて', '1年未満', '1〜3年', '3年以上', '講師'];
@@ -50,6 +50,8 @@
         { id: 'r0', preset: 'free', name: 'Player Lab 本部', desc: 'スクール全体のお知らせと年間イベント', visibility: 'admin', ownerId: 'u0', memo: '年間の予定はここでお知らせします。', members: [], muted: [], hidden: false, created: ago(60 * 24 * 30) },
         { id: 'r1', preset: 'session', name: '月例ジャムセッション', desc: '毎月のジャムセッション', visibility: 'public', ownerId: 'u0', memo: PRESETS[0].memo, members: ['u0', 'u1', 'u2', 'u3'], muted: [], hidden: false, created: ago(60 * 24 * 20) },
         { id: 'r2', preset: 'live', name: '発表会バンド「Low Tide」', desc: '春の発表会に出るバンド', visibility: 'invite', ownerId: 'u3', memo: 'リハ日:\n集合時間:\n持ち物: スティック、譜面\nセットリスト:\n出演順:', members: ['u1', 'u2', 'u3'], muted: [], hidden: false, created: ago(60 * 24 * 10) },
+        { id: 'r4', preset: 'band', name: 'ファンクバンド メンバー募集', desc: '夏のライブに向けてファンクバンドを組みます', visibility: 'invite', ownerId: 'u1', memo: '募集パート: Ba / Key\n目標の本番日: 夏のライブ\nやりたい曲:', members: ['u1', 'u2'], muted: [], hidden: false, created: ago(60 * 24 * 2) },
+        { id: 'r5', preset: 'studio', name: '日曜朝の基礎練スタジオ', desc: '月2回、朝に集まって基礎練', visibility: 'invite', ownerId: 'u1', memo: 'スタジオ: スタジオB\n費用の割り勘: 1人500円', members: ['u1', 'u3'], muted: [], hidden: false, created: ago(60 * 24 * 6) },
         { id: 'r3', preset: 'session', name: 'ファンク研究会', desc: 'ファンクの曲だけを集めたセッション', visibility: 'invite', ownerId: 'u2', memo: '曲リスト:\n- \n- ', members: ['u2', 'u4'], muted: [], hidden: false, created: ago(60 * 24 * 3) }
       ],
       messages: [
@@ -58,11 +60,15 @@
         { id: 'm3', roomId: 'r1', userId: 'u2', text: '次回の曲リストを貼りました。メモを見てください。', ts: ago(90), important: false },
         { id: 'm4', roomId: 'r1', userId: 'u3', text: 'ボーカルで参加します!', ts: ago(40), important: false },
         { id: 'm5', roomId: 'r2', userId: 'u3', text: '来週のスタジオ、19時からで確定です。', ts: ago(60 * 5), important: false },
+        { id: 'm7', roomId: 'r4', userId: 'u2', text: 'ベースはさきさんに声をかけてみます。', ts: ago(30), important: false },
+        { id: 'm8', roomId: 'r5', userId: 'u3', text: '次回は9時からで大丈夫です。', ts: ago(60 * 8), important: false },
         { id: 'm6', roomId: 'r3', userId: 'u2', text: 'さきさん、ありがとう。曲を決めましょう。', ts: ago(60 * 20), important: false }
       ],
       events: [
         { id: 'e1', roomId: 'r1', title: '月例ジャムセッション', date: at(6, 18), place: 'スタジオA', deadline: at(3, 23), note: '', repeat: 'none' },
         { id: 'e2', roomId: 'r0', title: '全体セッション', date: at(19, 17), place: '[会場名]', deadline: at(16, 23), note: '一年の締めくくりです。', repeat: 'none' },
+        { id: 'e4', roomId: 'r4', title: '顔合わせスタジオ', date: at(9, 20), place: 'スタジオC', deadline: at(6, 23), note: '', repeat: 'none' },
+        { id: 'e5', roomId: 'r5', title: '日曜朝の基礎練', date: at(7, 9), place: 'スタジオB', deadline: at(5, 23), note: '隔週', repeat: 'biweekly' },
         { id: 'e3', roomId: 'r2', title: 'Low Tide スタジオ練習', date: at(4, 19), place: 'スタジオB', deadline: at(3, 12), note: '', repeat: 'none' }
       ],
       rsvps: [
@@ -71,13 +77,17 @@
         { eventId: 'e1', userId: 'u3', answer: 0, part: 'Vo' },
         { eventId: 'e2', userId: 'u2', answer: 0, part: 'Gt' },
         { eventId: 'e2', userId: 'u3', answer: 1, part: 'Vo' },
-        { eventId: 'e3', userId: 'u3', answer: 0, part: 'Vo' }
+        { eventId: 'e3', userId: 'u3', answer: 0, part: 'Vo' },
+        { eventId: 'e4', userId: 'u1', answer: 0, part: 'Dr' },
+        { eventId: 'e4', userId: 'u2', answer: 0, part: 'Gt' },
+        { eventId: 'e5', userId: 'u1', answer: 0, part: 'Dr' },
+        { eventId: 'e5', userId: 'u3', answer: 0, part: 'Vo' }
       ],
       invites: [
         { id: 'i1', roomId: 'r3', fromId: 'u2', toId: 'u1', note: '来月のセッション、ドラムで入りませんか?', status: 'sent', ts: ago(120) }
       ],
       links: [],
-      reads: { u1: { r1: ago(60 * 24), r2: ago(60) } }
+      reads: { u1: { r1: ago(60 * 24), r2: ago(60), r4: ago(60), r5: ago(60) } }
     };
   }
 
@@ -306,46 +316,81 @@
       labPanel(u) + '<a href="#/me" class="small bold">プロフィールを編集</a></section>';
   }
 
+  // ホームの主役:自分が立ち上げたプロジェクト → 進行中のプロジェクト
+  function nextEvent(r) {
+    var now = Date.now() - DAY / 2;
+    return db.events.filter(function (e) { return e.roomId === r.id && new Date(e.date).getTime() > now; })
+      .sort(function (a, b) { return new Date(a.date) - new Date(b.date); })[0];
+  }
+  function projectCard(r, owned) {
+    var ev = nextEvent(r);
+    var n = unreadCount(r);
+    var last = db.messages.filter(function (m) { return m.roomId === r.id; }).slice(-1)[0];
+    var members = roomMembers(r).map(userById);
+    var evHtml = '';
+    if (ev) {
+      var mine = myRsvp(ev.id);
+      var status;
+      if (owned) {
+        var answered = db.rsvps.filter(function (x) { return x.eventId === ev.id; }).map(function (x) { return x.userId; });
+        var waiting = roomMembers(r).filter(function (id) { return answered.indexOf(id) < 0; }).length;
+        status = waiting ? '<span class="chip chip-need">未回答 ' + waiting + '人</span>' : '<span class="chip chip-good">全員回答済み</span>';
+      } else {
+        status = mine ? '<span class="chip chip-good">' + esc(eventOptions(ev)[mine.answer]) + '</span>' : '<span class="chip chip-need">出欠 未回答</span>';
+      }
+      var need = '';
+      if (eventUsesParts(ev)) {
+        var pc = partCounts(ev).counts;
+        var missing = PARTS.filter(function (p) { return pc[p] === 0; });
+        if (missing.length) need = '<span class="xsmall" style="color:var(--accent-dark)">' + missing.join('・') + ' 募集中</span>';
+      }
+      evHtml = '<div class="proj-event"><span class="proj-date">' + fmtDate(ev.date) + '</span><span class="small ellipsis">' + esc(ev.place || '場所未定') + '</span><div class="row" style="gap:6px">' + status + need + '</div></div>';
+    } else {
+      evHtml = '<div class="proj-event muted small">次の予定はまだありません</div>';
+    }
+    return '<a class="proj" href="#/room/' + esc(r.id) + '">' +
+      '<div class="between" style="align-items:center"><span class="xsmall muted">' + esc(presetById(r.preset).name) + ' ・ ' + VIS_LABEL[r.visibility] + '</span>' + (n ? '<span class="badge">' + n + '</span>' : '') + '</div>' +
+      '<span class="proj-name">' + esc(r.name) + '</span>' + evHtml +
+      '<span class="small ellipsis muted">' + (last ? esc((userById(last.userId) || {}).name + ':' + last.text) : 'まだ会話はありません') + '</span>' +
+      '<span class="proj-members">' + members.slice(0, 5).map(function (m) { return '<span class="mini' + (m.role === 'guest' ? ' light' : '') + '" title="' + esc(m.name) + '">' + esc(m.initial) + '</span>'; }).join('') + (members.length > 5 ? '<span class="xsmall muted">+' + (members.length - 5) + '</span>' : '') + '<span class="xsmall muted" style="margin-left:6px">' + members.length + '人</span></span>' +
+      '</a>';
+  }
   function pageHome() {
     var u = me();
+    var projects = myRooms().filter(function (r) { return r.visibility !== 'admin'; });
+    var owned = projects.filter(function (r) { return r.ownerId === u.id; });
+    var joined = projects.filter(function (r) { return r.ownerId !== u.id; });
+    function byActivity(a, b) {
+      var la = (db.messages.filter(function (m) { return m.roomId === a.id; }).slice(-1)[0] || { ts: a.created }).ts;
+      var lb = (db.messages.filter(function (m) { return m.roomId === b.id; }).slice(-1)[0] || { ts: b.created }).ts;
+      return lb < la ? -1 : lb > la ? 1 : 0;
+    }
+    owned.sort(byActivity); joined.sort(byActivity);
     var items = news();
     var important = items.filter(function (i) { return i.kind === 'important'; })[0];
-    var invites = pendingInvites();
-    var events = upcoming(visibleEvents()).slice(0, 4);
-    var rooms = myRooms();
-    var roomsUnread = rooms.reduce(function (s, r) { return s + unreadCount(r); }, 0);
-    var eventsTodo = items.filter(function (i) { return i.kind === 'rsvp'; }).length;
-    var match = activeUsers().filter(function (x) { return x.id !== u.id && x.genres.some(function (g) { return u.genres.indexOf(g) >= 0; }); }).slice(0, 3);
-
-    var phone = '<div class="home-phone stack-lg">' +
-      '<h1>' + greet() + '、' + esc(u.name) + 'さん</h1>' +
-      '<section class="stack"><div class="row"><h2>新着</h2>' + (items.length ? '<span class="badge">' + items.length + '</span>' : '') + '</div>' +
-      (items.length ? '<div class="list">' + items.map(newsRow).join('') + '</div>' : '<p class="empty">新しいお知らせはありません</p>') + '</section>' +
-      '<section class="stack"><h2>メニュー</h2><div class="icon-grid">' +
-      '<a class="icon-tile" href="#/events"><span class="icon-box">' + ICON.cal + '</span>イベント' + (eventsTodo ? '<span class="badge">' + eventsTodo + '</span>' : '') + '</a>' +
-      '<a class="icon-tile" href="#/rooms"><span class="icon-box">' + ICON.chat + '</span>ルーム' + (roomsUnread ? '<span class="badge">' + roomsUnread + '</span>' : '') + '</a>' +
-      '<a class="icon-tile accent" href="#/new"><span class="icon-box">' + ICON.plus + '</span>始める</a>' +
-      '<a class="icon-tile" href="#/profile/' + esc(u.id) + '"><span class="icon-box">' + ICON.user + '</span>プロフィール</a>' +
-      '<a class="icon-tile" href="#/drumlab"><span class="icon-box">' + ICON.drum + '</span>My Drum Lab</a>' +
-      '<a class="icon-tile" href="#/friends"><span class="icon-box">' + ICON.people + '</span>仲間</a>' +
-      (isAdmin() ? '<a class="icon-tile" href="#/admin"><span class="icon-box">' + ICON.user + '</span>管理</a>' : '') +
-      '</div></section></div>';
-
-    var desktop = '<div class="home-desktop stack-lg">' +
-      (important ? '<section class="card notice"><span class="tag tag-dark">重要</span><div class="notice-body"><div class="xsmall muted">' + esc(important.room.name) + '(管理者ルーム)</div><div class="bold">' + esc(important.msg.text) + '</div></div><a class="bold small" href="#/room/' + esc(important.room.id) + '">開く →</a></section>' : '') +
-      '<h1>' + greet() + '、' + esc(u.name) + 'さん</h1>' +
-      '<div class="layout"><div class="layout-main stack-lg">' +
-      '<section class="stack"><div class="between"><h2>これからのイベント</h2><a class="small" href="#/events">すべて見る</a></div>' +
-      (events.length ? '<div class="grid-2">' + events.map(function (e) { return eventCard(e, { showRoom: true }); }).join('') + '</div>' : '<p class="empty">予定されているイベントはありません</p>') + '</section>' +
-      '<section class="stack"><div class="between"><h2>参加中のルーム</h2><a class="small" href="#/rooms">すべて見る</a></div>' +
-      (rooms.length ? '<div class="list">' + rooms.map(roomRow).join('') + '</div>' : '<p class="empty">まだルームに参加していません</p>') + '</section>' +
-      '<section class="stack"><h2>プロジェクトを始める</h2><div class="grid-4">' + presetGrid(true) + '</div></section>' +
-      '</div><aside class="layout-side stack-lg">' + profileCard(u) +
-      (invites.length ? '<section class="card stack"><h2 style="font-size:16px">届いた誘い</h2>' + invites.map(inviteBlock).join('<hr style="border:0;border-top:1px solid var(--line-2);margin:4px 0">') + '</section>' : '') +
-      '<section class="card stack"><h2 style="font-size:16px">同じジャンル好きの仲間</h2>' +
-      (match.length ? match.map(function (x) { return '<div class="row">' + avatar(x) + '<div style="flex:1;min-width:0"><div class="bold small">' + esc(x.name) + '</div><div class="xsmall muted">' + esc(x.main) + '・' + roleLabel(x) + '</div></div><button class="btn btn-sm" data-want="' + esc(x.id) + '">一緒にやりたい</button></div>'; }).join('') : '<p class="empty">まだ見つかりません</p>') +
-      '</section></aside></div></div>';
-    return phone + desktop;
+    var invites = items.filter(function (i) { return i.kind === 'invite'; }).length;
+    var bar = '';
+    if (items.length) {
+      bar = '<a class="newsbar" href="#/news"><span class="tag ' + (important ? 'tag-dark' : 'tag-accent') + '">' + (important ? '重要' : 'お知らせ') + '</span>' +
+        '<span class="grow ellipsis small">' + esc(important ? important.msg.text : invites ? '仲間からの誘いが' + invites + '件届いています' : 'お知らせが' + items.length + '件あります') + '</span>' +
+        '<span class="xsmall muted" style="white-space:nowrap">ほか ' + (items.length - 1) + '件 ›</span></a>';
+    }
+    var newCard = '<a class="proj proj-new" href="#/new"><span class="icon-box">' + ICON.plus + '</span><span class="bold">新しく立ち上げる</span><span class="xsmall muted">セッション会・バンド結成など7種類から選ぶだけ</span></a>';
+    return '<div class="stack-lg">' + bar +
+      '<div class="between" style="align-items:center"><h1>' + greet() + '、' + esc(u.name) + 'さん</h1><a class="btn btn-accent btn-pill home-new" href="#/new">＋ 新しく立ち上げる</a></div>' +
+      '<section class="stack"><div class="between"><h2>自分が立ち上げたプロジェクト <span class="muted small">' + owned.length + '</span></h2></div>' +
+      '<div class="proj-grid">' + owned.map(function (r) { return projectCard(r, true); }).join('') + newCard + '</div></section>' +
+      '<section class="stack"><div class="between"><h2>進行中のプロジェクト <span class="muted small">' + joined.length + '</span></h2><a class="small" href="#/rooms">参加できるルームを探す</a></div>' +
+      (joined.length ? '<div class="proj-grid">' + joined.map(function (r) { return projectCard(r, false); }).join('') + '</div>' : '<p class="empty">参加中のプロジェクトはありません。仲間に誘われると、ここに並びます。</p>') + '</section>' +
+      '<nav class="quick" aria-label="そのほか">' +
+      '<a href="#/events">' + ICON.cal + 'イベント</a><a href="#/friends">' + ICON.people + '仲間</a><a href="#/profile/' + esc(u.id) + '">' + ICON.user + 'プロフィール</a><a href="#/drumlab">' + ICON.drum + 'My Drum Lab</a><a href="#/room/r0">' + ICON.chat + 'Player Lab 本部</a>' +
+      (isAdmin() ? '<a href="#/admin">' + ICON.user + '管理</a>' : '') + '</nav></div>';
+  }
+  function pageNews() {
+    var items = news(); var inv = pendingInvites();
+    return backLink() + '<h1 style="margin-bottom:16px">お知らせ</h1><div class="stack-lg">' +
+      (inv.length ? '<section class="stack"><h2>届いた誘い</h2>' + inv.map(function (i) { return '<section class="card">' + inviteBlock(i) + '</section>'; }).join('') + '</section>' : '') +
+      '<section class="stack"><h2>新着</h2>' + (items.length ? '<div class="list">' + items.filter(function (i) { return i.kind !== 'invite'; }).map(newsRow).join('') + '</div>' : '<p class="empty">新しいお知らせはありません</p>') + '</section></div>';
   }
 
   function inviteBlock(i) {
@@ -794,6 +839,7 @@
       case 'me': html = pageMe(); break;
       case 'friends': html = pageFriends(); break;
       case 'invites': html = pageInvites(); break;
+      case 'news': html = pageNews(); break;
       case 'drumlab': html = pageDrumLab(); break;
       case 'join': html = pageJoin(arg); break;
       case 'admin': html = pageAdmin(); break;
