@@ -534,7 +534,7 @@
     var isMe = u.id === db.currentUserId;
     return backLink() + '<div class="layout"><div class="layout-main stack-lg"><section class="card stack">' +
       '<div class="row">' + avatar(u, 'avatar-lg') + '<div style="flex:1"><h1>' + esc(u.name) + '</h1><div class="small muted">' + roleLabel(u) + '</div></div>' +
-      (isMe ? '<a class="btn" href="#/me">編集</a>' : '<button class="btn btn-accent" data-want="' + esc(u.id) + '">一緒にやりたい</button>') + '</div>' +
+      (isMe ? '<a class="btn" href="#/me">編集</a><button class="btn" data-logout>ログアウト</button>' : '<button class="btn btn-accent" data-want="' + esc(u.id) + '">一緒にやりたい</button>') + '</div>' +
       (u.bio ? '<p style="margin:0">' + esc(u.bio) + '</p>' : '') +
       '<div class="table-wrap"><table><tbody>' +
       '<tr><th>担当楽器</th><td>' + esc(u.main) + (u.sub ? '(サブ:' + esc(u.sub) + ')' : '') + '</td></tr>' +
@@ -595,18 +595,6 @@
       '<p class="small muted">本番では、スクールサイト内の My Drum Lab の練習記録(練習日数・最高BPMなど)をここに表示します。試作版ではまだつながっていません。</p></div>';
   }
 
-  function pageJoin(code) {
-    var link = db.links.find(function (l) { return l.code === code; });
-    if (!link) return backLink() + '<p class="empty">この招待リンクは見つかりません。</p>';
-    if (new Date(link.expires).getTime() < Date.now()) return backLink() + '<p class="empty">この招待リンクは有効期限が切れています。</p>';
-    var r = roomById(link.roomId);
-    return '<div class="card stack" style="max-width:520px;margin:24px auto"><span class="tag tag-accent" style="align-self:flex-start">招待リンク</span><h1>「' + esc(r.name) + '」に誘われています</h1>' +
-      '<p class="small muted">Player Lab Community にゲスト会員として登録すると、このルームと全体のお知らせ(管理者ルーム)が見られるようになります。</p>' +
-      '<form class="stack" id="joinForm" data-code="' + esc(code) + '"><label class="field"><span>表示名</span><input type="text" name="name" required></label>' +
-      '<fieldset class="field" style="border:0;padding:0;margin:0"><legend class="small bold">担当楽器</legend><div class="checks">' + INSTRUMENTS.map(function (i, n) { return '<label class="check"><input type="radio" name="main" value="' + esc(i) + '"' + (n === 0 ? ' checked' : '') + '> ' + esc(i) + '</label>'; }).join('') + '</div></fieldset>' +
-      '<button class="btn btn-accent" type="submit">登録して参加する</button><p class="xsmall muted">本番ではWixの会員登録画面に進みます。</p></form></div>';
-  }
-
   function pageAdmin() {
     if (!isAdmin()) return backLink() + '<p class="empty">管理者だけが見られるページです。上の「表示ユーザー」で管理者に切り替えてください。</p>';
     return backLink() + '<h1 style="margin-bottom:16px">管理</h1><div class="stack-lg">' +
@@ -620,7 +608,8 @@
         var st = u.status === 'active' ? '利用中' : u.status === 'pending' ? '<span class="chip chip-need">承認待ち</span>' : '利用停止';
         var act = u.role === 'admin' ? '' : u.status === 'pending' ? '<button class="btn btn-sm btn-accent" data-approve="' + esc(u.id) + '">承認する</button>' :
           '<button class="btn btn-sm" data-suspend="' + esc(u.id) + '">' + (u.status === 'active' ? '利用停止' : '利用再開') + '</button>';
-        return '<tr><td>' + esc(u.name) + '</td><td>' + roleLabel(u) + '</td><td>' + esc(u.main) + '</td><td>' + st + '</td><td>' + act + '</td></tr>';
+        var extra = u.status === 'pending' ? '<div class="xsmall muted">' + (u.invitedRoom ? '招待: ' + esc((userById(u.invitedBy) || {}).name || '') + 'さん →「' + esc((roomById(u.invitedRoom) || {}).name || '') + '」' : '申し込み' + (u.applyNote ? ':' + esc(u.applyNote) : '')) + '</div>' : '';
+        return '<tr><td>' + esc(u.name) + extra + '</td><td>' + roleLabel(u) + '</td><td>' + esc(u.main) + '</td><td>' + st + '</td><td>' + act + '</td></tr>';
       }).join('') + '</tbody></table></div></section>' +
       '<section class="card stack"><h2 style="font-size:16px">管理者ルームに投稿する</h2><p class="small muted">全メンバーに届くお知らせです。「重要」を付けると、通知をオフにしている人にも届きます。</p><a class="btn btn-dark" style="align-self:flex-start" href="#/room/r0">Player Lab 本部を開く</a></section></div>';
   }
@@ -799,34 +788,230 @@
       u.bio = String(fd.get('bio') || '').slice(0, 140);
       save(); toast('プロフィールを保存しました'); location.hash = '#/profile/' + u.id; return;
     }
-    if (f.id === 'joinForm') {
-      var link = db.links.find(function (l) { return l.code === f.dataset.code; });
-      if (!link) { toast('招待リンクが見つかりません'); return; }
-      var name = String(fd.get('name')).trim();
-      var g = { id: uid('u'), name: name, initial: name.slice(0, 1), role: 'guest', status: 'pending', main: String(fd.get('main')), sub: '', level: '1〜3年', genres: [], artists: [], wantSongs: [], bio: '', drumlab: null };
-      db.users.push(g);
-      var jr = roomById(link.roomId); jr.members.push(g.id);
-      db.currentUserId = g.id; save();
-      toast('登録しました。管理者の承認をお待ちください');
-      location.hash = '#/'; return;
+  });
+
+  // ---------- 初めて来た人の登録 ----------
+  // 入口は3つ:スクール生(既存のWix会員)/招待リンク/参加の申し込み
+  // パスワードは試作版では保存も送信もしません。
+  function regState() { db.reg = db.reg || {}; return db.reg; }
+  function demoNote(t) { return '<p class="demo-inline">試作版:' + t + '</p>'; }
+  function authShell(inner) { return '<div class="auth">' + inner + '</div>'; }
+
+  function pageWelcome() {
+    return '<div class="stack-lg welcome">' +
+      '<section class="hero"><span class="brand-dot" aria-hidden="true"></span><h1>Player Lab Community</h1>' +
+      '<p>スクールの仲間と、セッション仲間と。<br>プロジェクトを立ち上げて、チャットと出欠をひとつにまとめる場所です。</p>' +
+      '<ul class="hero-points"><li><b>立ち上げる</b>セッション会やバンド結成を、選ぶだけで始められます</li><li><b>誘う</b>フレンド申請ではなく「仲間に誘う」でルームを共有します</li><li><b>そろえる</b>出欠はパート別に集まり、足りないパートがすぐ分かります</li></ul></section>' +
+      '<h2>はじめ方を選んでください</h2>' +
+      '<div class="grid-3 entry">' +
+      '<section class="card stack"><span class="tag tag-dark" style="align-self:flex-start">スクール生の方</span><h3>Wixアカウントでログイン</h3><p class="small muted">スクールサイトや譜面生成レッスンアプリと同じアカウントで入れます。新しい登録はいりません。</p><a class="btn btn-accent" href="#/login">ログイン</a></section>' +
+      '<section class="card stack"><span class="tag tag-accent" style="align-self:flex-start">招待リンクをもらった方</span><h3>リンクから登録</h3><p class="small muted">仲間から届いたリンクを開くと、登録画面に進みます。管理者の承認後、誘われたルームに入れます。</p><button class="btn" data-sample-link>サンプルの招待リンクを開く</button></section>' +
+      '<section class="card stack"><span class="tag" style="align-self:flex-start">はじめての方</span><h3>参加を申し込む</h3><p class="small muted">スクール生でなくても申し込めます。管理者が確認してから、参加できるようになります。</p><a class="btn" href="#/apply">申し込む</a></section>' +
+      '</div>' + demoNote('上の「表示ユーザー」を「未ログイン」にすると、いつでもこの画面に戻れます。') + '</div>';
+  }
+
+  function pageLogin() {
+    return authShell('<div class="card stack auth-card"><div class="auth-head"><span class="brand-dot" aria-hidden="true"></span><span class="bold">Player Lab</span></div>' +
+      '<h1>ログイン</h1><p class="small muted">スクールサイト(Wix)と同じアカウントです。</p>' +
+      '<button type="button" class="btn" data-social-login>Googleでログイン</button>' +
+      '<div class="divider"><span>またはメールアドレスで</span></div>' +
+      '<form class="stack" id="loginForm" autocomplete="off"><label class="field"><span>メールアドレス</span><input type="email" name="email" required placeholder="you@example.com"></label>' +
+      '<label class="field"><span>パスワード</span><input type="password" name="pw" required autocomplete="off"></label>' +
+      '<a class="small" href="#/login" data-forgot>パスワードを忘れた方</a>' +
+      '<button class="btn btn-accent" type="submit">ログイン</button></form>' +
+      '<p class="small">アカウントをお持ちでない方は <a href="#/apply">参加を申し込む</a></p>' +
+      demoNote('入力した内容は送信も保存もされません。ログインすると、はじめてログインしたスクール生として進みます。本番ではWixのログイン画面に移動し、ログイン後にこのサイトへ戻ってきます。') + '</div>');
+  }
+
+  function signupForm(mode) {
+    var r = regState();
+    return '<form class="stack" id="signupForm" data-mode="' + mode + '" autocomplete="off">' +
+      '<label class="field"><span>表示名</span><input type="text" name="name" required value="' + esc(r.name || '') + '" placeholder="例: たくや"><small>ほかのメンバーに表示される名前です</small></label>' +
+      '<label class="field"><span>メールアドレス</span><input type="email" name="email" required value="' + esc(r.email || '') + '"></label>' +
+      '<label class="field"><span>パスワード</span><input type="password" name="pw" required minlength="6" autocomplete="off"><small>6文字以上</small></label>' +
+      '<fieldset class="field" style="border:0;padding:0;margin:0"><legend class="small bold">担当楽器</legend><div class="checks">' + INSTRUMENTS.map(function (i, n) { return '<label class="check"><input type="radio" name="main" value="' + esc(i) + '"' + ((r.main ? r.main === i : n === 0) ? ' checked' : '') + '> ' + esc(i) + '</label>'; }).join('') + '</div></fieldset>' +
+      (mode === 'apply' ? '<label class="field"><span>ひとこと(どこで知ったか・やってみたいこと)</span><textarea name="note" maxlength="200" placeholder="例: 〇〇のセッションで先生に教えてもらいました">' + esc(r.note || '') + '</textarea><small>管理者が承認するときの参考にします</small></label>' : '') +
+      '<label class="check" style="border-radius:10px;align-items:flex-start"><input type="checkbox" name="agree" required style="margin-top:4px"> <span class="small"><a href="#/terms" target="_blank" rel="noopener">利用規約</a>に同意します。管理者はトラブル防止のため、招待制ルームを含むすべての会話を見ることがあります。</span></label>' +
+      '<button class="btn btn-accent" type="submit">登録して確認メールを受け取る</button></form>';
+  }
+
+  function pageApply() {
+    regState().mode = 'apply'; regState().code = null;
+    return authShell('<div class="card stack auth-card"><a class="back" href="#/">← もどる</a><h1>参加を申し込む</h1>' +
+      '<p class="small">Player Lab Community は、スクールの生徒と講師、そのセッション仲間のための場所です。申し込みのあと、管理者が確認してからご案内します。</p>' +
+      '<ol class="mini-steps"><li class="on">登録</li><li>メール確認</li><li>管理者の承認</li><li>音楽プロフィール</li></ol>' +
+      signupForm('apply') + demoNote('パスワードは保存されません。') + '</div>');
+  }
+
+  function pageJoin(code) {
+    var link = db.links.find(function (l) { return l.code === code; });
+    if (!link) return authShell('<div class="card stack auth-card"><h1>リンクが見つかりません</h1><p class="small">送ってくれた人に、もう一度リンクを作ってもらってください。</p><a class="btn" href="#/">トップへ</a></div>');
+    if (new Date(link.expires).getTime() < Date.now()) return authShell('<div class="card stack auth-card"><h1>有効期限が切れています</h1><p class="small">招待リンクの有効期限は7日間です。送ってくれた人に、新しいリンクを作ってもらってください。</p><a class="btn" href="#/">トップへ</a></div>');
+    var r = roomById(link.roomId), from = userById(link.createdBy) || { name: 'メンバー' };
+    var st = regState(); st.mode = 'invite'; st.code = code;
+    if (me()) {
+      return authShell('<div class="card stack auth-card"><span class="tag tag-accent" style="align-self:flex-start">招待リンク</span><h1>「' + esc(r.name) + '」</h1>' +
+        (isMember(r) ? '<p class="small">すでにこのルームのメンバーです。</p><a class="btn btn-accent" href="#/room/' + esc(r.id) + '">ルームを開く</a>' :
+          '<p class="small">' + esc(from.name) + 'さんからの招待です。</p><button class="btn btn-accent" data-join-link="' + esc(code) + '">このルームに入る</button>') + '</div>');
     }
+    var members = roomMembers(r).map(userById);
+    return authShell('<div class="card stack auth-card"><span class="tag tag-accent" style="align-self:flex-start">招待リンク</span>' +
+      '<h1>' + esc(from.name) + 'さんから<br>「' + esc(r.name) + '」に誘われています</h1>' +
+      '<div class="row small muted">' + esc(presetById(r.preset).name) + ' ・ メンバー ' + members.length + '人</div>' +
+      '<p class="small">スクール生でない方は、ゲスト会員として登録します。見られるのは、このルームと全体のお知らせ(Player Lab 本部)だけです。</p>' +
+      '<ol class="mini-steps"><li class="on">登録</li><li>メール確認</li><li>管理者の承認</li><li>音楽プロフィール</li></ol>' +
+      signupForm('invite') +
+      '<p class="small">スクール生の方は <a href="#/login">ログイン</a> してからもう一度このリンクを開いてください。</p>' +
+      demoNote('パスワードは保存されません。') + '</div>');
+  }
+
+  function pageVerify() {
+    var r = regState();
+    if (!r.email) return pageWelcome();
+    return authShell('<div class="card stack auth-card"><h1>メールを確認してください</h1>' +
+      '<ol class="mini-steps"><li class="done">登録</li><li class="on">メール確認</li><li>管理者の承認</li><li>音楽プロフィール</li></ol>' +
+      '<p class="small"><b>' + esc(r.email) + '</b> に確認コードを送りました。メールに書かれた6桁のコードを入力してください。</p>' +
+      '<form class="stack" id="verifyForm"><label class="field"><span>確認コード</span><input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="000000" class="code-input"></label>' +
+      '<button class="btn btn-accent" type="submit">確認する</button></form>' +
+      '<button class="link-btn" data-resend style="align-self:flex-start">メールが届かないときは再送する</button>' +
+      demoNote('メールは送られません。どんな6桁の数字でも進めます(例: 123456)。') + '</div>');
+  }
+
+  function pagePending(u) {
+    var invited = u.invitedRoom && roomById(u.invitedRoom);
+    return authShell('<div class="card stack auth-card"><h1>承認待ちです</h1>' +
+      '<ol class="mini-steps"><li class="done">登録</li><li class="done">メール確認</li><li class="on">管理者の承認</li><li>音楽プロフィール</li></ol>' +
+      '<p class="small">' + esc(u.name) + 'さん、登録ありがとうございます。管理者が確認して承認すると、メールでお知らせします。' + (invited ? '承認後は「' + esc(invited.name) + '」に入れます。' : '') + '</p>' +
+      '<p class="small muted">ふつうは1〜2日以内にご案内します。</p>' +
+      demoNote('上の「表示ユーザー」で「先生(管理者)」に切り替え、「管理」から承認できます。承認後にこの人へ戻すと、音楽プロフィールの設定に進みます。') + '</div>');
+  }
+
+  var onb = null;
+  function pageOnboarding() {
+    var u = me();
+    if (!onb || onb.userId !== u.id) onb = { userId: u.id, step: 1 };
+    var steps = '<ol class="mini-steps"><li class="' + (onb.step > 1 ? 'done' : 'on') + '">楽器</li><li class="' + (onb.step > 2 ? 'done' : onb.step === 2 ? 'on' : '') + '">好きな音楽</li><li class="' + (onb.step === 3 ? 'on' : '') + '">ひとこと</li></ol>';
+    function radios(name, list, sel) { return '<div class="checks">' + list.map(function (x) { return '<label class="check"><input type="radio" name="' + name + '" value="' + esc(x) + '"' + (x === sel ? ' checked' : '') + '> ' + esc(x) + '</label>'; }).join('') + '</div>'; }
+    var body;
+    if (onb.step === 1) {
+      body = '<h1>ようこそ、' + esc(u.name) + 'さん</h1><p class="small">はじめに、あなたの音楽のことを教えてください。3つの質問で終わります。あとからいつでも変えられます。</p>' + steps +
+        '<form class="stack" id="onbForm" data-step="1"><label class="field"><span>表示名</span><input type="text" name="name" required value="' + esc(u.name) + '"></label>' +
+        '<fieldset class="field" style="border:0;padding:0;margin:0"><legend class="small bold">メインの楽器</legend>' + radios('main', INSTRUMENTS, u.main) + '</fieldset>' +
+        '<fieldset class="field" style="border:0;padding:0;margin:0"><legend class="small bold">サブの楽器</legend>' + radios('sub', ['なし'].concat(INSTRUMENTS), u.sub || 'なし') + '</fieldset>' +
+        '<fieldset class="field" style="border:0;padding:0;margin:0"><legend class="small bold">経験</legend>' + radios('level', LEVELS, u.level) + '</fieldset>' +
+        '<button class="btn btn-accent" type="submit">次へ</button></form>';
+    } else if (onb.step === 2) {
+      body = '<h1>好きな音楽</h1>' + steps + '<form class="stack" id="onbForm" data-step="2">' +
+        '<fieldset class="field" style="border:0;padding:0;margin:0"><legend class="small bold">好きなジャンル(いくつでも)</legend><div class="checks">' + GENRES.map(function (g) { return '<label class="check"><input type="checkbox" name="genres" value="' + esc(g) + '"' + (u.genres.indexOf(g) >= 0 ? ' checked' : '') + '> ' + esc(g) + '</label>'; }).join('') + '</div><small>同じジャンルが好きな仲間が見つけやすくなります</small></fieldset>' +
+        '<label class="field"><span>好きなアーティスト・曲</span><input type="text" name="artists" value="' + esc(u.artists.join('、')) + '"><small>「、」で区切って最大5つ</small></label>' +
+        '<div class="row"><button class="btn btn-accent" type="submit">次へ</button><button class="link-btn" type="button" data-onb-back>戻る</button></div></form>';
+    } else {
+      body = '<h1>最後にひとこと</h1>' + steps + '<form class="stack" id="onbForm" data-step="3">' +
+        '<label class="field"><span>今やってみたい曲</span><input type="text" name="wantSongs" value="' + esc(u.wantSongs.join('、')) + '"><small>「、」で区切って最大3曲。セッション会の曲決めに使われます</small></label>' +
+        '<label class="field"><span>ひとこと(140字まで)</span><textarea name="bio" maxlength="140" placeholder="例: ファンクが好きです。セッション会によく行きます">' + esc(u.bio) + '</textarea></label>' +
+        (u.drumlab ? '<div class="lab"><span class="lab-label">My Drum Lab</span><span class="small">スクールサイトの My Drum Lab の練習記録が、プロフィールに自動で表示されます。</span></div>' : '') +
+        '<div class="row"><button class="btn btn-accent" type="submit">はじめる</button><button class="link-btn" type="button" data-onb-back>戻る</button></div></form>';
+    }
+    return authShell('<div class="card stack auth-card">' + body + '</div>');
+  }
+
+  function pageTerms() {
+    return authShell('<div class="card stack auth-card"><h1>利用規約(要約・試作)</h1><ul class="small">' +
+      '<li>Player Lab Community は、スクールの生徒・講師と、その音楽仲間のための場所です。</li>' +
+      '<li>管理者は、トラブル防止のため、招待制ルームを含むすべての会話を見ることがあります。</li>' +
+      '<li>ゲスト会員が見られるのは、誘われたルームと全体のお知らせだけです。</li>' +
+      '<li>ほかのメンバーが嫌がる行為があった場合、管理者は利用を停止することがあります。</li></ul>' +
+      demoNote('正式な規約は本番前に用意します。') + '</div>');
+  }
+
+  // 登録まわりのフォーム
+  document.addEventListener('submit', function (ev) {
+    var f = ev.target; var fd = new FormData(f);
+    if (f.id === 'loginForm') {
+      ev.preventDefault();
+      // スクール生(すでにWix会員)が、はじめてこのツールにログインした想定
+      var email = String(fd.get('email') || '');
+      var nu = { id: uid('u'), name: 'はると', initial: 'は', role: 'member', status: 'active', profileDone: false, email: email, main: 'ドラム', sub: '', level: '1年未満', genres: [], artists: [], wantSongs: [], bio: '', drumlab: { days: null, bpm: null } };
+      db.users.push(nu); db.currentUserId = nu.id; save();
+      toast('ログインしました'); location.hash = '#/'; return;
+    }
+    if (f.id === 'signupForm') {
+      ev.preventDefault();
+      var r = regState();
+      r.mode = f.dataset.mode; r.name = String(fd.get('name')).trim(); r.email = String(fd.get('email')).trim();
+      r.main = String(fd.get('main') || 'その他'); r.note = String(fd.get('note') || '');
+      save(); location.hash = '#/verify'; return;
+    }
+    if (f.id === 'verifyForm') {
+      ev.preventDefault();
+      var rs = regState();
+      var g = { id: uid('u'), name: rs.name, initial: rs.name.slice(0, 1), role: 'guest', status: 'pending', profileDone: false, email: rs.email, applyNote: rs.note || '', main: rs.main, sub: '', level: '1〜3年', genres: [], artists: [], wantSongs: [], bio: '', drumlab: null };
+      if (rs.mode === 'invite') {
+        var link = db.links.find(function (l) { return l.code === rs.code; });
+        if (link) { roomById(link.roomId).members.push(g.id); g.invitedRoom = link.roomId; g.invitedBy = link.createdBy; }
+      }
+      db.users.push(g); db.currentUserId = g.id; db.reg = {}; save();
+      toast('メールアドレスを確認しました'); location.hash = '#/'; return;
+    }
+    if (f.id === 'onbForm') {
+      ev.preventDefault();
+      var u = me(); var step = Number(f.dataset.step);
+      if (step === 1) {
+        u.name = String(fd.get('name')).trim() || u.name; u.initial = u.name.slice(0, 1);
+        u.main = String(fd.get('main') || u.main); var sub = String(fd.get('sub') || 'なし'); u.sub = sub === 'なし' ? '' : sub; u.level = String(fd.get('level') || u.level);
+      } else if (step === 2) {
+        u.genres = fd.getAll('genres').map(String);
+        u.artists = String(fd.get('artists') || '').split(/[、,]/).map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 5);
+      } else {
+        u.wantSongs = String(fd.get('wantSongs') || '').split(/[、,]/).map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 3);
+        u.bio = String(fd.get('bio') || '').slice(0, 140);
+        u.profileDone = true; save(); onb = null;
+        toast('ようこそ、' + u.name + 'さん!');
+        location.hash = u.invitedRoom ? '#/room/' + u.invitedRoom : '#/'; render(); return;
+      }
+      onb.step = step + 1; save(); render(); window.scrollTo(0, 0); return;
+    }
+  });
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest('button, a'); if (!el) return;
+    var d = el.dataset;
+    if (d.sampleLink !== undefined) {
+      var code = 'sample' + Math.random().toString(36).slice(2, 6);
+      db.links.push({ code: code, roomId: 'r3', createdBy: 'u2', expires: new Date(Date.now() + 7 * DAY).toISOString() }); save();
+      location.hash = '#/join/' + code; return;
+    }
+    if (d.joinLink) { var l = db.links.find(function (x) { return x.code === d.joinLink; }); var rr = roomById(l.roomId); if (rr.members.indexOf(db.currentUserId) < 0) rr.members.push(db.currentUserId); save(); toast('「' + rr.name + '」に入りました'); location.hash = '#/room/' + rr.id; return; }
+    if (d.socialLogin !== undefined) { toast('試作版では、メールアドレスでのログインを試してください'); return; }
+    if (d.forgot !== undefined) { ev.preventDefault(); toast('本番ではWixのパスワード再設定メールが届きます'); return; }
+    if (d.resend !== undefined) { toast('確認メールを再送しました(試作版では送られません)'); return; }
+    if (d.onbBack !== undefined) { onb.step = Math.max(1, onb.step - 1); render(); return; }
+    if (d.logout !== undefined) { db.currentUserId = null; save(); toast('ログアウトしました'); location.hash = '#/'; render(); return; }
   });
 
   // ---------- render / routing ----------
   function render() {
     var u = me();
-    if (!u) { db.currentUserId = 'u1'; u = me(); }
+    if (!u && db.currentUserId) { db.currentUserId = null; }
     var sel = $('#userSwitch');
-    sel.innerHTML = db.users.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === u.id ? ' selected' : '') + '>' + esc(x.name) + '(' + roleLabel(x) + (x.status === 'pending' ? '・承認待ち' : x.status === 'suspended' ? '・停止中' : '') + ')</option>'; }).join('');
-    var av = $('#meAvatar'); av.textContent = u.initial; av.href = '#/profile/' + u.id;
-    $('#adminNav').hidden = !isAdmin();
+    sel.innerHTML = '<option value=""' + (!u ? ' selected' : '') + '>未ログイン(初めて来た人)</option>' + db.users.map(function (x) { return '<option value="' + esc(x.id) + '"' + (u && x.id === u.id ? ' selected' : '') + '>' + esc(x.name) + '(' + roleLabel(x) + (x.status === 'pending' ? '・承認待ち' : x.status === 'suspended' ? '・停止中' : x.profileDone === false ? '・初回設定前' : '') + ')</option>'; }).join('');
+    document.body.classList.toggle('logged-out', !u);
+    var av = $('#meAvatar'); if (u) { av.textContent = u.initial; av.href = '#/profile/' + u.id; }
+    $('#adminNav').hidden = !u || !isAdmin();
 
     var parts = (location.hash.replace(/^#\/?/, '') || '').split('/');
     var page = parts[0] || 'home', arg = parts[1];
+    if (page === 'terms') { $('#app').innerHTML = pageTerms(); return; }
+    if (!u) {
+      var pub = { login: pageLogin, apply: pageApply, verify: pageVerify, join: function () { return pageJoin(arg); } };
+      $('#app').innerHTML = pub[page] ? pub[page]() : pageWelcome();
+      return;
+    }
+    if (page === 'join') { $('#app').innerHTML = pageJoin(arg); return; }
+    if (u.status === 'active' && u.profileDone === false) { $('#app').innerHTML = pageOnboarding(); return; }
     $all('.mainnav a').forEach(function (a) { a.classList.toggle('active', a.dataset.nav === page || (page === '' && a.dataset.nav === 'home') || (page === 'room' && a.dataset.nav === 'rooms') || (page === 'event' && a.dataset.nav === 'events')); });
 
     var html;
-    if (u.status === 'pending' && page !== 'join') html = '<div class="card stack" style="max-width:520px;margin:24px auto"><h1>承認待ちです</h1><p class="small">管理者が承認すると、誘われたルームと全体のお知らせが見られるようになります。</p><p class="xsmall muted">試作版: 上の「表示ユーザー」で管理者に切り替えて「管理」から承認できます。</p></div>';
+    if (u.status === 'pending') html = pagePending(u);
     else if (u.status === 'suspended') html = '<div class="card" style="max-width:520px;margin:24px auto"><h1>利用が停止されています</h1><p class="small">管理者にお問い合わせください。</p></div>';
     else switch (page) {
       case 'home': html = pageHome(); break;
@@ -841,7 +1026,6 @@
       case 'invites': html = pageInvites(); break;
       case 'news': html = pageNews(); break;
       case 'drumlab': html = pageDrumLab(); break;
-      case 'join': html = pageJoin(arg); break;
       case 'admin': html = pageAdmin(); break;
       default: html = backLink() + '<p class="empty">ページが見つかりません。</p>';
     }
@@ -858,7 +1042,7 @@
     if (page !== lastPage) { window.scrollTo(0, 0); $('#app').focus({ preventScroll: true }); }
     lastPage = page;
   });
-  $('#userSwitch').addEventListener('change', function (ev) { db.currentUserId = ev.target.value; save(); wizard = null; render(); toast(me().name + 'さんとして表示中'); });
+  $('#userSwitch').addEventListener('change', function (ev) { db.currentUserId = ev.target.value || null; save(); wizard = null; onb = null; location.hash = '#/'; render(); toast(me() ? me().name + 'さんとして表示中' : '未ログインの状態です'); });
   $('#resetData').addEventListener('click', function () {
     if (!window.confirm('試作版のデータをすべて初期状態に戻しますか?')) return;
     db = seed(); save(); wizard = null; location.hash = '#/'; render(); toast('初期状態に戻しました');
