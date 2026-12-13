@@ -7,7 +7,6 @@
 
 import { Permissions, webMethod } from 'wix-web-module';
 import { currentMember } from 'wix-members-backend';
-import { members as groupMembers } from 'wix-groups-backend';
 import wixData from 'wix-data';
 import { SUPPRESS, DAY, getProfile, isAdmin, logAction, addRoomMember } from 'backend/helpers';
 
@@ -46,7 +45,7 @@ async function ensureProfile(me) {
 // 全体ルーム(管理者が指定したルーム)に入れる。全体ルームがなければ何もしない
 async function addToMainRoom(memberId) {
   const res = await wixData.query('Rooms').eq('isMain', true).limit(1).find(SUPPRESS);
-  if (res.items[0]) await addRoomMember(res.items[0], memberId, groupMembers);
+  if (res.items[0]) await addRoomMember(res.items[0], memberId);
 }
 
 // コミュニティのページを開いたときに呼ぶ
@@ -103,14 +102,14 @@ export const joinWithInvite = webMethod(Permissions.SiteMember, async (code) => 
 
   const room = await wixData.get('Rooms', invite.roomId, SUPPRESS);
   if (!room) return { ok: false, reason: 'ルームが見つかりません' };
-  await addRoomMember(room, me._id, groupMembers);
+  await addRoomMember(room, me._id);
 
   p.communityStatus = 'active';
   p.invitedBy = p.invitedBy || invite.createdBy;
   p.approvedBy = p.approvedBy || 'link';
   await wixData.update('MusicProfile', p, SUPPRESS);
   if (!room.isMain) await addToMainRoom(me._id);
-  return { ok: true, roomId: room._id, slug: room.slug, profileDone: !!p.profileDone };
+  return { ok: true, roomId: room._id, profileDone: !!p.profileDone };
 });
 
 // 申し込み(会場QRなど、紹介なし):承認待ちにする

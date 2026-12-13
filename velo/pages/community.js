@@ -10,24 +10,25 @@ import {
   joinWithInvite, applyToCommunity, listPending, approveApplicant
 } from 'backend/invites.web';
 import {
-  listPresets, createRoomFromPreset, listMyRooms, addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom
+  listPresets, createRoomFromPreset, listMyRooms, joinPublicRoom, getRoom,
+  addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom
 } from 'backend/rooms.web';
+import { listMessages, sendMessage, hideMessage } from 'backend/chat.web';
 import { getEventDetail, answerRsvp } from 'backend/rsvp.web';
 import { listMembers, removeMember, listModLog } from 'backend/moderation.web';
-
-// チャット(Wix Groups のグループページ)のURL。サイトで違う場合はここだけ直す
-const GROUP_PATH = '/group/';
 
 // HTML埋め込みから呼べるバックエンドの関数(権限のチェックはバックエンド側で行う)
 const BACKEND = {
   getMyCommunityStatus, getMyProfile, saveMyProfile, createInviteLink, getInvite,
   joinWithInvite, applyToCommunity, listPending, approveApplicant,
-  listPresets, createRoomFromPreset, listMyRooms, addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom,
+  listPresets, createRoomFromPreset, listMyRooms, joinPublicRoom, getRoom,
+  addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom,
+  listMessages, sendMessage, hideMessage,
   getEventDetail, answerRsvp,
   listMembers, removeMember, listModLog
 };
 
-// ページ側でしかできないこと(ログイン、ページ移動、コピー)
+// ページ側でしかできないこと(ログイン、コピー)
 const PAGE = {
   init: async () => ({
     loggedIn: authentication.loggedIn(),
@@ -36,11 +37,6 @@ const PAGE = {
   }),
   login: async (mode) => {
     await authentication.promptLogin({ mode: mode === 'signup' ? 'signup' : 'login' });
-    return true;
-  },
-  openChat: async (slug) => {
-    if (!slug) throw new Error('チャットが見つかりません');
-    wixLocation.to(GROUP_PATH + encodeURIComponent(slug));
     return true;
   },
   copy: async (text) => {

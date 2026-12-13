@@ -17,6 +17,7 @@
     <option value="">ログインしていない</option>
     <option value="m0">先生(管理者)</option>
     <option value="m1">ゆうき(参加中)</option>
+    <option value="m2">けんた(参加中)</option>
     <option value="m9">新しい人(未申し込み)</option>
   </select></label>
   <a href="?join=demo123">招待リンクで開く</a>
@@ -61,6 +62,11 @@
       ],
       rsvp: [{ eventId: 'e1', memberId: 'm2', answer: 0, part: 'Gt' }],
       invites: [{ code: 'demo123', roomId: 'r2', createdBy: 'm2', expires: t + 7 * DAY }],
+      messages: [
+        { _id: 'g1', roomId: 'r1', memberId: 'm2', text: '1月のセッション、ギターで参加します!', date: t - 3600e3 },
+        { _id: 'g2', roomId: 'r1', memberId: 'm0', text: '曲リストはメモに入れておきます', date: t - 1800e3 }
+      ],
+      lastRead: {},
       log: []
     };
   }
@@ -83,7 +89,6 @@
   var API = {
     init: function () { var q = {}; new URLSearchParams(location.search).forEach(function (v, k) { q[k] = v; }); return { loggedIn: !!db.who, query: q, baseUrl: location.origin + location.pathname.replace(/\/[^/]*$/, '') }; },
     login: function (mode) { db.who = 'new' + Date.now(); save(); return true; },
-    openChat: function (slug) { alertBox('(本番ではここで Wix Groups のチャット /group/' + slug + ' に移動します)'); return true; },
     copy: function () { return true; },
     getMyCommunityStatus: function () { var p = ensure(me()); return { status: p.communityStatus, role: p.role, profileDone: !!p.profileDone, nickname: p.nickname, photo: p.photo || '' }; },
     getMyProfile: function () { return ensure(me()); },
@@ -96,17 +101,17 @@
       var r = room(i.roomId); if (r.memberIds.indexOf(me()) < 0) r.memberIds.push(me());
       p.communityStatus = 'active'; p.approvedBy = p.approvedBy || 'link';
       var mr = db.rooms.find(function (x) { return x.isMain; }); if (mr && mr.memberIds.indexOf(me()) < 0) mr.memberIds.push(me());
-      return { ok: true, roomId: r._id, slug: r.slug, profileDone: !!p.profileDone };
+      return { ok: true, roomId: r._id, profileDone: !!p.profileDone };
     },
     applyToCommunity: function (inst, note) { var p = ensure(me()); p.communityStatus = 'pending'; p.main = inst; p.applyNote = note; return { ok: true, status: 'pending' }; },
     listPending: function () { if (!admin(me())) throw new Error('管理者だけが使えます'); return db.profiles.filter(function (p) { return p.communityStatus === 'pending'; }); },
     approveApplicant: function (mid) { var p = prof(mid); p.communityStatus = 'active'; var mr = db.rooms.find(function (x) { return x.isMain; }); if (mr && mr.memberIds.indexOf(mid) < 0) mr.memberIds.push(mid); p.approvedBy = me(); log('approve-member', mid, p.applyNote || ''); return { ok: true }; },
     listPresets: function () { return Object.keys(PRESETS).map(function (k) { return { value: k, label: PRESETS[k].name }; }); },
     createRoomFromPreset: function (pid, name, vis, start, place) {
-      var r = { _id: id(), name: name || PRESETS[pid].name, slug: 'room-' + n, preset: pid, ownerId: me(), memberIds: [me()], visibility: vis };
+      var r = { _id: id(), name: name || PRESETS[pid].name, preset: pid, ownerId: me(), memberIds: [me()], visibility: vis };
       db.rooms.push(r);
       if (start) db.events.push({ _id: id(), roomId: r._id, title: r.name, start: new Date(start).getTime(), place: place, deadline: new Date(start).getTime() - 3 * DAY, createdBy: me() });
-      return { roomId: r._id, slug: r.slug };
+      return { roomId: r._id };
     },
     listMyRooms: function () {
       var cards = db.rooms.filter(function (r) { return r.memberIds.indexOf(me()) >= 0; }).map(function (r) {
@@ -115,14 +120,43 @@
         var ans = next ? db.rsvp.filter(function (a) { return a.eventId === next._id; }) : [];
         var mine = ans.find(function (a) { return a.memberId === me(); });
         var have = ans.filter(function (a) { return a.answer === 0; }).map(function (a) { return a.part; });
-        return { _id: r._id, name: r.name, slug: r.slug, presetName: pr.name, owned: r.ownerId === me(), isMain: !!r.isMain, memberCount: r.memberIds.length,
+        var lr = (db.lastRead[me()] || {})[r._id] || 0;
+        var rm = db.messages.filter(function (m) { return m.roomId === r._id && !m.hidden; });
+        var lm = rm[rm.length - 1];
+        var lp = lm && prof(lm.memberId);
+        return { _id: r._id, name: r.name, presetName: pr.name,
+          unread: rm.filter(function (m) { return m.date > lr && m.memberId !== me(); }).length,
+          lastMessage: lm ? { name: lm.memberId === me() ? 'あなた' : (lp && lp.nickname) || '', text: lm.text ? lm.text.slice(0, 40) : '(画像)', date: new Date(lm.date).toISOString() } : null, owned: r.ownerId === me(), isMain: !!r.isMain, memberCount: r.memberIds.length,
           nextEventId: next ? next._id : null, nextStart: next ? new Date(next.start).toISOString() : null, nextPlace: next ? next.place : '',
           myRsvp: mine ? pr.options[mine.answer] : null, waiting: next ? Math.max(0, r.memberIds.length - ans.length) : 0,
           missing: next && pr.parts ? PARTS.filter(function (p) { return have.indexOf(p) < 0; }) : [] };
       });
       var main = cards.find(function (c) { return c.isMain; }) || null; cards = cards.filter(function (c) { return !c.isMain; });
-      return { main: main, owned: cards.filter(function (c) { return c.owned; }), joined: cards.filter(function (c) { return !c.owned; }) };
+      var open = db.rooms.filter(function (r) { return r.visibility === 'PUBLIC' && r.memberIds.indexOf(me()) < 0 && !r.isMain; }).map(function (r) { return { _id: r._id, name: r.name, presetName: PRESETS[r.preset].name, memberCount: r.memberIds.length }; });
+      return { main: main, owned: cards.filter(function (c) { return c.owned; }), joined: cards.filter(function (c) { return !c.owned; }), open: open };
     },
+    joinPublicRoom: function (rid) { var r = room(rid); if (r.memberIds.indexOf(me()) < 0) r.memberIds.push(me()); return { ok: true, roomId: rid }; },
+    getRoom: function (rid) {
+      var r = room(rid); if (!r) return null; var adm = admin(me()), mem = r.memberIds.indexOf(me()) >= 0; if (!mem && !adm) return null;
+      var next = db.events.filter(function (e) { return e.roomId === rid && e.start > Date.now(); }).sort(function (a, b) { return a.start - b.start; })[0];
+      return { _id: r._id, name: r.name, presetName: PRESETS[r.preset].name, memo: '曲リスト:\n- Cantaloupe Island\n- Chameleon', memberCount: r.memberIds.length, isMain: !!r.isMain,
+        owned: r.ownerId === me(), isMember: mem, isAdmin: adm, canAddEvent: mem && (!r.isMain || r.ownerId === me() || adm),
+        nextEventId: next ? next._id : null, nextStart: next ? new Date(next.start).toISOString() : null, nextPlace: next ? next.place : '' };
+    },
+    listMessages: function (rid, since) {
+      var adm = admin(me()); var s = since ? new Date(since).getTime() : -1;
+      var list = db.messages.filter(function (m) { return m.roomId === rid && m.date > s; });
+      var people = {}; list.forEach(function (m) { var p = prof(m.memberId) || {}; people[m.memberId] = { nickname: p.nickname || '', photo: p.photo || '' }; });
+      if (list.length || !since) { db.lastRead[me()] = db.lastRead[me()] || {}; db.lastRead[me()][rid] = Date.now(); }
+      return { me: me(), isAdmin: adm, people: people, messages: list.map(function (m) {
+        return { _id: m._id, memberId: m.memberId, date: new Date(m.date).toISOString(), hidden: !!m.hidden, text: m.hidden && !adm ? '' : m.text, image: m.hidden && !adm ? '' : (m.image || '') }; }) };
+    },
+    sendMessage: function (rid, text, image) {
+      if (room(rid).memberIds.indexOf(me()) < 0) throw new Error('このルームのメンバーだけが送れます');
+      if (!text && !image) throw new Error('メッセージが空です');
+      var m = { _id: id(), roomId: rid, memberId: me(), text: text, image: image || '', date: Date.now() }; db.messages.push(m); return { _id: m._id };
+    },
+    hideMessage: function (mid, hide) { if (!admin(me())) throw new Error('管理者だけが使えます'); var m = db.messages.find(function (x) { return x._id === mid; }); m.hidden = hide !== false; log(m.hidden ? 'hide-message' : 'show-message', m.memberId, m.text || '(画像)'); return { ok: true }; },
     addRoomEvent: function (rid, title, start, place, days) { var r = room(rid); var e = { _id: id(), roomId: rid, title: title || r.name, start: new Date(start).getTime(), place: place, deadline: new Date(start).getTime() - (days || 3) * DAY, createdBy: me() }; db.events.push(e); return e; },
     deleteRoomEvent: function (eid) { db.events = db.events.filter(function (e) { return e._id !== eid; }); return { ok: true }; },
     deleteRoom: function (rid, reason) { var r = room(rid); if (r.ownerId !== me() && !admin(me())) throw new Error('削除できません'); db.rooms = db.rooms.filter(function (x) { return x._id !== rid; }); if (r.ownerId !== me()) log('delete-room', r.ownerId, r.name + ' 理由: ' + reason); return { ok: true }; },
@@ -146,7 +180,8 @@
       a.answer = answer; a.part = part; a.comment = comment; return a;
     },
     listMembers: function () { return db.profiles.filter(function (p) { return p.communityStatus !== 'none'; }); },
-    removeMember: function (mid, reason, note, block) {
+    removeMember: function (mid, reason, note, block, hidePosts) {
+      if (hidePosts) db.messages.forEach(function (m) { if (m.memberId === mid) m.hidden = true; });
       db.rooms.forEach(function (r) { r.memberIds = r.memberIds.filter(function (x) { return x !== mid; }); });
       prof(mid).communityStatus = 'removed'; log('remove-member', mid, reason + (note ? ' / ' + note : '') + (block ? '(Wixでブロック)' : '')); return { ok: true };
     },

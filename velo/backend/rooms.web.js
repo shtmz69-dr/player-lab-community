@@ -1,15 +1,14 @@
 // backend/rooms.web.js
-// ルーム(= Wix Groups のグループ)とルームのイベント。
-// チャットは Wix Groups のグループページをそのまま使う。
+// ルーム(プロジェクト)とルームの予定。
+// チャットは chat.web.js(RoomMessages コレクション)。Wix Groups は使わない。
 
 import { Permissions, webMethod } from 'wix-web-module';
 import { currentMember } from 'wix-members-backend';
-import { groups, members as groupMembers } from 'wix-groups-backend';
 import wixData from 'wix-data';
 import { PRESETS, PARTS } from 'backend/presets';
-import { SUPPRESS, DAY, isAdmin, isActive, logAction } from 'backend/helpers';
+import { SUPPRESS, DAY, getProfile, isAdmin, isActive, logAction, addRoomMember, isRoomMember } from 'backend/helpers';
 
-// プリセット一覧(「プロジェクトを始める」のドロップダウン用)
+// プリセット一覧(「プロジェクトを始める」の選択肢)
 export const listPresets = webMethod(Permissions.SiteMember, async () => {
   return Object.keys(PRESETS).map((id) => ({ value: id, label: PRESETS[id].name }));
 });
@@ -19,22 +18,14 @@ export const createRoomFromPreset = webMethod(Permissions.SiteMember, async (pre
   const me = await currentMember.getMember();
   if (!(await isActive(me._id))) throw new Error('コミュニティに参加している人だけが作れます');
   const preset = PRESETS[presetId] || PRESETS.free;
-  const isPublic = visibility === 'PUBLIC';
-
-  const group = await groups.createGroup({
-    name: name || preset.name,
-    privacyStatus: isPublic ? 'PUBLIC' : 'PRIVATE'
-  });
 
   const room = await wixData.insert('Rooms', {
-    groupId: group._id,
-    slug: group.slug,
     preset: presetId,
-    name: group.name,
+    name: (name || preset.name).slice(0, 60),
     ownerId: me._id,
     memberIds: [me._id],
     memo: preset.memo,
-    visibility: isPublic ? 'PUBLIC' : 'PRIVATE'
+    visibility: visibility === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE'
   }, SUPPRESS);
 
   if (start) {
@@ -43,12 +34,14 @@ export const createRoomFromPreset = webMethod(Permissions.SiteMember, async (pre
       deadline: new Date(new Date(start).getTime() - 3 * DAY), createdBy: me._id
     }, SUPPRESS);
   }
-  return { roomId: room._id, slug: room.slug };
+  return { roomId: room._id };
 });
 
-// ホーム画面:自分が立ち上げたプロジェクトと、進行中のプロジェクト
+// ホーム画面:全体ルーム、自分が立ち上げたプロジェクト、進行中のプロジェクト、参加できる公開プロジェクト
 export const listMyRooms = webMethod(Permissions.SiteMember, async () => {
   const me = await currentMember.getMember();
+  const prof = await getProfile(me._id);
+  const lastRead = (prof && prof.lastRead) || {};
   const res = await wixData.query('Rooms').hasSome('memberIds', [me._id]).limit(100).find(SUPPRESS);
   const now = new Date();
   const cards = [];
@@ -69,10 +62,27 @@ export const listMyRooms = webMethod(Permissions.SiteMember, async () => {
       }
       waiting = (room.memberIds || []).length - answers.items.length;
     }
+
+    // 未読の数と、最新のメッセージ
+    const since = lastRead[room._id] ? new Date(lastRead[room._id]) : new Date(0);
+    const unread = await wixData.query('RoomMessages').eq('roomId', room._id).gt('_createdDate', since)
+      .ne('memberId', me._id).ne('hidden', true).count(SUPPRESS);
+    const last = await wixData.query('RoomMessages').eq('roomId', room._id).ne('hidden', true)
+      .descending('_createdDate').limit(1).find(SUPPRESS);
+    let lastMessage = null;
+    if (last.items[0]) {
+      const lm = last.items[0];
+      const who = lm.memberId === me._id ? null : await getProfile(lm.memberId);
+      lastMessage = {
+        name: lm.memberId === me._id ? 'あなた' : (who && who.nickname) || '',
+        text: lm.text ? lm.text.slice(0, 40) : (lm.image ? '(画像)' : ''),
+        date: lm._createdDate
+      };
+    }
+
     cards.push({
       _id: room._id,
       name: room.name,
-      slug: room.slug,
       presetName: preset.name,
       owned: room.ownerId === me._id,
       isMain: !!room.isMain,
@@ -82,19 +92,63 @@ export const listMyRooms = webMethod(Permissions.SiteMember, async () => {
       nextPlace: next ? next.place : '',
       myRsvp: rsvp,
       waiting: Math.max(0, waiting),
-      missing
+      missing,
+      unread,
+      lastMessage
     });
   }
+  // 新しい動きがあったルームを上に
+  const t = (c) => (c.lastMessage ? new Date(c.lastMessage.date).getTime() : 0);
+  cards.sort((a, b) => t(b) - t(a));
+
+  // 参加できる公開プロジェクト(コミュニティ全員に公開で、まだ入っていないもの)
+  let open = [];
+  if (prof && prof.communityStatus === 'active') {
+    const pub = await wixData.query('Rooms').eq('visibility', 'PUBLIC').descending('_createdDate').limit(50).find(SUPPRESS);
+    open = pub.items.filter((r) => !isRoomMember(r, me._id) && !r.isMain).slice(0, 20).map((r) => ({
+      _id: r._id, name: r.name, presetName: (PRESETS[r.preset] || PRESETS.free).name, memberCount: (r.memberIds || []).length
+    }));
+  }
+
   const main = cards.find((c) => c.isMain) || null;
   const rest = cards.filter((c) => !c.isMain);
-  return { main, owned: rest.filter((c) => c.owned), joined: rest.filter((c) => !c.owned) };
+  return { main, owned: rest.filter((c) => c.owned), joined: rest.filter((c) => !c.owned), open };
 });
 
-// ルームにイベントを足す
+// 公開プロジェクトに自分で参加する
+export const joinPublicRoom = webMethod(Permissions.SiteMember, async (roomId) => {
+  const me = await currentMember.getMember();
+  if (!(await isActive(me._id))) throw new Error('コミュニティに参加している人だけが参加できます');
+  const room = await wixData.get('Rooms', roomId, SUPPRESS);
+  if (!room || room.visibility !== 'PUBLIC') throw new Error('このプロジェクトには招待リンクから参加してください');
+  await addRoomMember(room, me._id);
+  return { ok: true, roomId: room._id };
+});
+
+// ルームの情報(チャット画面の上に出す)
+export const getRoom = webMethod(Permissions.SiteMember, async (roomId) => {
+  const me = await currentMember.getMember();
+  const room = await wixData.get('Rooms', roomId, SUPPRESS);
+  if (!room) return null;
+  const admin = await isAdmin(me._id);
+  const member = isRoomMember(room, me._id);
+  if (!member && !admin) return null;
+  const ev = await wixData.query('RoomEvents').eq('roomId', roomId).gt('start', new Date()).ascending('start').limit(1).find(SUPPRESS);
+  const next = ev.items[0];
+  return {
+    _id: room._id, name: room.name, presetName: (PRESETS[room.preset] || PRESETS.free).name,
+    memo: room.memo || '', memberCount: (room.memberIds || []).length, isMain: !!room.isMain,
+    owned: room.ownerId === me._id, isMember: member, isAdmin: admin,
+    canAddEvent: member && (!room.isMain || room.ownerId === me._id || admin),
+    nextEventId: next ? next._id : null, nextStart: next ? next.start : null, nextPlace: next ? next.place : ''
+  };
+});
+
+// ルームに予定を足す
 export const addRoomEvent = webMethod(Permissions.SiteMember, async (roomId, title, start, place, deadlineDays) => {
   const me = await currentMember.getMember();
   const room = await wixData.get('Rooms', roomId, SUPPRESS);
-  if (!room || (room.memberIds || []).indexOf(me._id) < 0) throw new Error('このルームのメンバーだけが追加できます');
+  if (!isRoomMember(room, me._id)) throw new Error('このルームのメンバーだけが追加できます');
   if (room.isMain && room.ownerId !== me._id && !(await isAdmin(me._id))) throw new Error('全体ルームの予定は管理者が追加します');
   return wixData.insert('RoomEvents', {
     roomId, title: title || room.name, start: new Date(start), place: place || '',
@@ -102,7 +156,7 @@ export const addRoomEvent = webMethod(Permissions.SiteMember, async (roomId, tit
   }, SUPPRESS);
 });
 
-// イベントを消す:作った人・ルームの作成者・管理者
+// 予定を消す:作った人・ルームの作成者・管理者
 export const deleteRoomEvent = webMethod(Permissions.SiteMember, async (eventId, reason) => {
   const me = await currentMember.getMember();
   const ev = await wixData.get('RoomEvents', eventId, SUPPRESS);
@@ -116,7 +170,7 @@ export const deleteRoomEvent = webMethod(Permissions.SiteMember, async (eventId,
   return { ok: true };
 });
 
-// ルームを消す:作った人か管理者だけ
+// ルームを消す:作った人か管理者だけ。チャット・予定・出欠・招待リンクも消える
 export const deleteRoom = webMethod(Permissions.SiteMember, async (roomId, reason) => {
   const me = await currentMember.getMember();
   const room = await wixData.get('Rooms', roomId, SUPPRESS);
@@ -124,11 +178,10 @@ export const deleteRoom = webMethod(Permissions.SiteMember, async (roomId, reaso
   const admin = await isAdmin(me._id);
   if (room.ownerId !== me._id && !admin) throw new Error('削除できるのは作った人か管理者だけです');
 
-  // TODO: deleteGroup の引数は公式リファレンスで確認する
-  await groups.deleteGroup(room.groupId, SUPPRESS);
   const evs = await wixData.query('RoomEvents').eq('roomId', roomId).limit(1000).find(SUPPRESS);
   for (const ev of evs.items) await removeAll('SessionRSVP', 'eventId', ev._id);
   await removeAll('RoomEvents', 'roomId', roomId);
+  await removeAll('RoomMessages', 'roomId', roomId);
   await removeAll('Invites', 'roomId', roomId);
   await wixData.remove('Rooms', roomId, SUPPRESS);
   if (room.ownerId !== me._id) await logAction(me._id, 'delete-room', room.ownerId, room.name + (reason ? ' 理由: ' + reason : ''));
@@ -163,9 +216,6 @@ export const setMainRoom = webMethod(Permissions.SiteMember, async (roomId) => {
   room.memberIds = ids.concat(added);
   room.isMain = true;
   await wixData.update('Rooms', room, SUPPRESS);
-  for (let i = 0; i < added.length; i += 50) {
-    await groupMembers.addGroupMembers({ groupId: room.groupId, memberIds: added.slice(i, i + 50) }, SUPPRESS);
-  }
   await logAction(me._id, 'set-main-room', room.ownerId, room.name + '(' + added.length + '人を追加)');
   return { ok: true, added: added.length };
 });

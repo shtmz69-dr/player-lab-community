@@ -65,6 +65,29 @@ h3 { font-size: 16px; line-height: 1.4; }
 .pcard .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .pcard .next { font-size: 14px; }
 .pcard.main-room { border-color: #F5C4A8; box-shadow: inset 4px 0 0 var(--accent); }
+.last-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
+
+/* チャット */
+.room-head { gap: 6px; }
+.room-head .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.msgs { display: flex; flex-direction: column; gap: 12px; min-height: 120px; }
+.cmsg { display: flex; gap: 8px; align-items: flex-start; max-width: 86%; }
+.cmsg.mine { align-self: flex-end; flex-direction: row-reverse; }
+.msg-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cmsg.mine .msg-col { align-items: flex-end; }
+.bubble { background: #fff; border: 1px solid var(--line); border-radius: 4px 14px 14px 14px; padding: 8px 12px; overflow-wrap: anywhere; }
+.cmsg.mine .bubble { background: var(--accent-tint); border-color: #F5C4A8; border-radius: 14px 4px 14px 14px; }
+.bubble.is-hidden { opacity: .7; border-style: dashed; }
+.msg-img { display: block; border: 0; padding: 0; margin-top: 4px; background: none; cursor: zoom-in; }
+.msg-img img { display: block; max-width: min(260px, 60vw); max-height: 260px; border-radius: 10px; }
+.full-img { max-width: 100%; border-radius: 10px; }
+.link-btn { border: 0; background: none; color: var(--accent-dark); font-size: 12px; cursor: pointer; padding: 2px 4px; text-decoration: underline; }
+.composer { position: sticky; bottom: 0; margin: 0 -16px -40px; padding: 10px 16px 14px; background: var(--ground); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.composer-row { display: flex; gap: 8px; align-items: flex-end; }
+.composer textarea { min-height: 44px; max-height: 140px; resize: none; flex: 1; }
+.preview { display: flex; align-items: center; gap: 8px; }
+.preview img { height: 64px; border-radius: 8px; }
 .missing { font-size: 13px; color: var(--accent-dark); font-weight: 700; }
 
 /* フォーム */

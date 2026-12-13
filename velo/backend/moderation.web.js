@@ -3,7 +3,6 @@
 
 import { Permissions, webMethod } from 'wix-web-module';
 import { authentication, currentMember, members as siteMembers } from 'wix-members-backend';
-import { members as groupMembers } from 'wix-groups-backend';
 import wixData from 'wix-data';
 import { SUPPRESS, isAdmin, logAction } from 'backend/helpers';
 
@@ -23,19 +22,24 @@ export const listMembers = webMethod(Permissions.SiteMember, async () => {
   }));
 });
 
-// 退会させる:全ルームから外す → 状態を「退会」に → 悪質ならWixでブロック → 記録
+// 退会させる:全ルームから外す → (書き込みを非表示) → 状態を「退会」に → 悪質ならWixでブロック → 記録
 // ブロックするとサイト全体(レッスンの購入なども)に入れなくなるので、blockSite は悪質な場合だけ true にする
-export const removeMember = webMethod(Permissions.SiteMember, async (targetId, reason, note, blockSite) => {
+export const removeMember = webMethod(Permissions.SiteMember, async (targetId, reason, note, blockSite, hidePosts) => {
   const me = await requireAdmin();
 
   const rooms = await wixData.query('Rooms').hasSome('memberIds', [targetId]).limit(1000).find(SUPPRESS);
   for (const room of rooms.items) {
     room.memberIds = (room.memberIds || []).filter((id) => id !== targetId);
     await wixData.update('Rooms', room, SUPPRESS);
-    try {
-      await groupMembers.removeGroupMembers({ groupId: room.groupId, memberIds: [targetId] }, SUPPRESS);
-    } catch (e) {
-      // すでにグループにいない場合は無視する
+  }
+
+  // 荒らしの書き込みを、まとめて非表示にする(hidePosts が true のとき)
+  if (hidePosts) {
+    const msgs = await wixData.query('RoomMessages').eq('memberId', targetId).ne('hidden', true).limit(1000).find(SUPPRESS);
+    for (const m of msgs.items) {
+      m.hidden = true;
+      m.hiddenReason = reason;
+      await wixData.update('RoomMessages', m, SUPPRESS);
     }
   }
 

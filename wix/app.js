@@ -132,6 +132,7 @@
   }
 
   function route() {
+    stopPolling();
     var q = S.skipQuery ? {} : S.env.query;
     if (!S.env.loggedIn) return q.join ? viewInvite(q.join) : viewWelcome(!!q.apply);
     var me = S.me;
@@ -143,6 +144,7 @@
 
     var h = (location.hash || '#/home').slice(2).split('/');
     if (h[0] === 'new') return viewNew();
+    if (h[0] === 'room' && h[1]) return viewRoom(h[1]);
     if (h[0] === 'event' && h[1]) return viewEvent(h[1]);
     if (h[0] === 'add' && h[1]) return viewAddEvent(h[1]);
     if (h[0] === 'profile') return viewProfile(false);
@@ -193,8 +195,8 @@
           S.skipQuery = true;
           return call('getMyCommunityStatus').then(function (me) {
             S.me = me; toast('参加しました');
-            if (!me.profileDone) { S.afterSetupSlug = r.slug; return viewProfile(true); }
-            call('openChat', r.slug);
+            if (!me.profileDone) { S.afterSetupRoom = r.roomId; return viewProfile(true); }
+            go('#/room/' + r.roomId);
           });
         }).catch(function (e) { $('#msg').textContent = errMsg(e); $('#join').disabled = false; });
       };
@@ -232,7 +234,15 @@
         '<div class="sec-head"><h2>自分が立ち上げたプロジェクト</h2><span class="small muted">' + r.owned.length + '件</span></div>' +
         (r.owned.length ? r.owned.map(card).join('') : '<div class="empty">まだありません。「＋ 新しく立ち上げる」から始められます。</div>') +
         '<div class="sec-head"><h2>進行中のプロジェクト</h2><span class="small muted">' + r.joined.length + '件</span></div>' +
-        (r.joined.length ? r.joined.map(card).join('') : '<div class="empty">仲間に誘われると、ここに並びます。</div>'), 'home');
+        (r.joined.length ? r.joined.map(card).join('') : '<div class="empty">仲間に誘われると、ここに並びます。</div>') +
+        (r.open && r.open.length ? '<div class="sec-head"><h2>参加できるプロジェクト</h2><span class="small muted">コミュニティ全員に公開中</span></div><div class="card">' +
+          r.open.map(function (o) {
+            return '<div class="list-row"><div class="grow"><b>' + esc(o.name) + '</b> <span class="tag tag-gray">' + esc(o.presetName) + '</span> <span class="xsmall muted">' + o.memberCount + '人</span></div>' +
+              '<button class="btn btn-sm btn-accent" data-join="' + esc(o._id) + '">参加する</button></div>';
+          }).join('') + '</div>' : ''), 'home');
+      $$('[data-join]').forEach(function (b) {
+        b.onclick = function () { b.disabled = true; call('joinPublicRoom', b.dataset.join).then(function (x) { toast('参加しました'); go('#/room/' + x.roomId); }).catch(function (e) { toast(errMsg(e)); b.disabled = false; }); };
+      });
       bindCards(r.owned.concat(r.joined, r.main ? [r.main] : []));
     }).catch(fail);
   }
@@ -249,8 +259,9 @@
       '<p class="next">' + (c.nextEventId ? '次の予定:' + esc(fmt(c.nextStart)) + (c.nextPlace ? ' ・ ' + esc(c.nextPlace) : '') : '<span class="muted">予定はまだありません</span>') + '</p>' +
       (status ? '<div class="row">' + status + '</div>' : '') +
       (c.missing && c.missing.length ? '<p class="missing">' + c.missing.map(esc).join('・') + ' 募集中</p>' : '') +
+      (c.lastMessage ? '<p class="small muted last-msg">' + esc(c.lastMessage.name) + ':' + esc(c.lastMessage.text) + '</p>' : '') +
       '<div class="actions">' +
-      '<button class="btn btn-sm btn-dark" data-act="chat">チャットを開く</button>' +
+      '<button class="btn btn-sm btn-dark" data-act="chat">チャット' + (c.unread ? '<span class="badge">' + (c.unread > 99 ? '99+' : c.unread) + '</span>' : '') + '</button>' +
       (c.nextEventId ? '<a class="btn btn-sm" href="#/event/' + esc(c.nextEventId) + '">出欠</a>' : '') +
       (canAdd ? '<a class="btn btn-sm" href="#/add/' + esc(c._id) + '">＋ 予定</a>' : '') +
       '<button class="btn btn-sm" data-act="invite">仲間に誘う</button>' +
@@ -263,7 +274,7 @@
       var c = byId[el.dataset.id];
       $$('[data-act]', el).forEach(function (b) {
         b.onclick = function () {
-          if (b.dataset.act === 'chat') call('openChat', c.slug).catch(function (e) { toast(errMsg(e)); });
+          if (b.dataset.act === 'chat') go('#/room/' + c._id);
           if (b.dataset.act === 'invite') inviteModal(c);
           if (b.dataset.act === 'delete') deleteRoomModal(c);
         };
@@ -326,7 +337,7 @@
           .then(function (r) {
             frame('<div class="card"><span class="tag tag-good">作成しました</span><h2>ルームができました</h2><p class="small">次は「仲間に誘う」で招待リンクを送りましょう。</p>' +
               '<div class="row"><button class="btn btn-dark" id="chat">チャットを開く</button><a class="btn" href="#/home">ホームへ</a></div></div>', 'plus');
-            $('#chat').onclick = function () { call('openChat', r.slug); };
+            $('#chat').onclick = function () { go('#/room/' + r.roomId); };
           })
           .catch(function (e) { $('#msg').className = 'msg'; $('#msg').textContent = errMsg(e); btn.disabled = false; });
       };
@@ -376,7 +387,7 @@
           : '<div class="empty">このルームのメンバーになると、出欠を答えられます。</div>') +
         (ev.canDelete ? '<button class="btn btn-danger" id="del">このイベントを削除</button>' : '') +
         '<a class="btn" href="#/home">ホームへ</a>', 'home');
-      $('#chat').onclick = function () { call('openChat', ev.slug); };
+      $('#chat').onclick = function () { go('#/room/' + ev.roomId); };
       if (ev.isMember) {
         $$('#ans .chip').forEach(function (b) { b.onclick = function () { $$('#ans .chip').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); }; });
         $('#send').onclick = function () {
@@ -394,6 +405,143 @@
         call('deleteRoomEvent', id, '').then(function () { toast('削除しました'); go('#/home'); }).catch(function (e) { toast(errMsg(e)); });
       });
     }).catch(fail);
+  }
+
+  /* ---------- ルームのチャット ---------- */
+  function stopPolling() { if (S.poll) { clearInterval(S.poll); S.poll = null; } }
+  function msgTime(d) {
+    d = new Date(d); var now = new Date();
+    var hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    return d.toDateString() === now.toDateString() ? hm : (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hm;
+  }
+  function textHtml(t) {
+    return esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>').replace(/\n/g, '<br>');
+  }
+
+  function viewRoom(roomId) {
+    loading();
+    Promise.all([call('getRoom', roomId), call('listMessages', roomId, null)]).then(function (res) {
+      var room = res[0], data = res[1];
+      if (!room) return frame('<div class="card"><h2>このルームは見られません</h2><p class="small muted">削除されたか、メンバーではないルームです。</p><a class="btn" href="#/home">ホームへ</a></div>', 'home');
+      var C = { people: data.people, me: data.me, admin: data.isAdmin, ids: {}, last: null, pending: '' };
+
+      frame('<div class="card room-head">' +
+        '<div class="row"><a class="btn btn-sm" href="#/home">← ホーム</a>' + (room.isMain ? '<span class="tag">全体ルーム</span>' : '') +
+        '<span class="tag tag-gray">' + esc(room.presetName) + '</span><span class="xsmall muted">' + room.memberCount + '人</span></div>' +
+        '<h1>' + esc(room.name) + '</h1>' +
+        (room.nextEventId ? '<p class="small">次の予定:' + esc(fmt(room.nextStart)) + (room.nextPlace ? ' ・ ' + esc(room.nextPlace) : '') + '</p>' : '') +
+        '<div class="actions">' +
+        (room.nextEventId ? '<a class="btn btn-sm" href="#/event/' + esc(room.nextEventId) + '">出欠</a>' : '') +
+        (room.canAddEvent ? '<a class="btn btn-sm" href="#/add/' + esc(room._id) + '">＋ 予定</a>' : '') +
+        (room.isMember ? '<button class="btn btn-sm" id="invite">仲間に誘う</button>' : '') +
+        (room.memo ? '<button class="btn btn-sm" id="memo">メモ</button>' : '') +
+        '</div></div>' +
+        '<div class="msgs" id="msgs" aria-live="polite"></div>' +
+        (room.isMember
+          ? '<div class="composer"><div id="preview" class="preview" hidden></div><div class="composer-row">' +
+            '<label class="btn btn-sm" title="画像を送る">画像<input type="file" id="pic" accept="image/*" hidden></label>' +
+            '<textarea id="text" rows="1" placeholder="メッセージ" aria-label="メッセージ"></textarea>' +
+            '<button class="btn btn-accent" id="send">送信</button></div></div>'
+          : '<div class="empty">管理者として見ています(メンバーではないので送信はできません)</div>'), 'home');
+
+      if ($('#invite')) $('#invite').onclick = function () { inviteModal({ _id: room._id, name: room.name }); };
+      if ($('#memo')) $('#memo').onclick = function () { modal('<h2>メモ</h2><p class="small" style="white-space:pre-wrap">' + esc(room.memo) + '</p><button class="btn" data-close>閉じる</button>'); };
+
+      var box = $('#msgs'), main = $('.main');
+      function nearBottom() { return main.scrollHeight - main.scrollTop - main.clientHeight < 160; }
+      function toBottom() { main.scrollTop = main.scrollHeight; }
+      function msgHtml(m) {
+        var mine = m.memberId === C.me, p = C.people[m.memberId] || {};
+        var body;
+        if (m.hidden && !C.admin) body = '<span class="muted small">(管理者が非表示にしました)</span>';
+        else body = (m.text ? '<div>' + textHtml(m.text) + '</div>' : '') +
+          (m.image ? '<button class="msg-img" data-src="' + esc(m.image) + '"><img alt="送られた画像" src="' + esc(m.image) + '" loading="lazy"></button>' : '');
+        var tools = C.admin ? ' <button class="link-btn" data-hide="' + esc(m._id) + '" data-on="' + (m.hidden ? '0' : '1') + '">' + (m.hidden ? '表示に戻す' : '非表示') + '</button>' : '';
+        return '<div class="cmsg' + (mine ? ' mine' : '') + '" data-id="' + esc(m._id) + '">' + (mine ? '' : avatar(p)) +
+          '<div class="msg-col">' + (mine ? '' : '<div class="xsmall muted">' + esc(p.nickname || '') + '</div>') +
+          '<div class="bubble' + (m.hidden ? ' is-hidden' : '') + '">' + (m.hidden && C.admin ? '<span class="tag tag-warn">非表示中</span> ' : '') + body + '</div>' +
+          '<div class="xsmall muted">' + esc(msgTime(m.date)) + tools + '</div></div></div>';
+      }
+      function add(list, people) {
+        Object.assign(C.people, people || {});
+        var stick = nearBottom(), html = '', mineAdded = false;
+        list.forEach(function (m) {
+          if (C.ids[m._id]) return;
+          C.ids[m._id] = 1; html += msgHtml(m); C.last = m.date;
+          if (m.memberId === C.me) mineAdded = true;
+        });
+        if (!html) return;
+        var empty = $('.msgs-empty', box); if (empty) empty.remove();
+        box.insertAdjacentHTML('beforeend', html);
+        bindMsgs();
+        if (stick || mineAdded) toBottom();
+      }
+      function bindMsgs() {
+        $$('.msg-img', box).forEach(function (b) {
+          b.onclick = function () { modal('<img class="full-img" alt="送られた画像" src="' + esc(b.dataset.src) + '"><button class="btn" data-close>閉じる</button>'); };
+        });
+        $$('[data-hide]', box).forEach(function (b) {
+          if (b.dataset.bound) return; b.dataset.bound = 1;
+          twoTap(b, b.dataset.on === '1' ? 'もう一度で非表示' : 'もう一度で戻す', function () {
+            call('hideMessage', b.dataset.hide, b.dataset.on === '1', '').then(reload).catch(function (e) { toast(errMsg(e)); });
+          });
+        });
+      }
+      function reload() {
+        call('listMessages', roomId, null).then(function (d) { C.ids = {}; box.innerHTML = ''; add(d.messages, d.people); });
+      }
+      if (!data.messages.length) box.innerHTML = '<div class="empty msgs-empty">まだメッセージはありません。最初のひとことをどうぞ。</div>';
+      add(data.messages, data.people);
+      toBottom();
+
+      function poll() {
+        if (document.hidden) return Promise.resolve();
+        return call('listMessages', roomId, C.last || new Date(0).toISOString()).then(function (d) { add(d.messages, d.people); }).catch(function () {});
+      }
+      S.poll = setInterval(poll, 5000);
+
+      if (!room.isMember) return;
+      var ta = $('#text'), sendBtn = $('#send');
+      ta.addEventListener('input', function () { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; });
+      ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } });
+      $('#pic').onchange = function () {
+        var f = this.files[0]; this.value = ''; if (!f) return;
+        shrinkForChat(f).then(function (url) {
+          C.pending = url;
+          var pv = $('#preview'); pv.hidden = false;
+          pv.innerHTML = '<img alt="送る画像" src="' + url + '"><button class="link-btn" id="unpic">取り消す</button>';
+          $('#unpic').onclick = function () { C.pending = ''; pv.hidden = true; pv.innerHTML = ''; };
+        }).catch(function () { toast('この画像は読み込めませんでした'); });
+      };
+      sendBtn.onclick = send;
+      function send() {
+        var text = ta.value.trim();
+        if (!text && !C.pending) return;
+        sendBtn.disabled = true;
+        call('sendMessage', roomId, text, C.pending || '').then(function () {
+          ta.value = ''; ta.style.height = 'auto'; C.pending = ''; $('#preview').hidden = true; $('#preview').innerHTML = '';
+          return poll();
+        }).catch(function (e) { toast(errMsg(e)); }).then(function () { sendBtn.disabled = false; ta.focus(); });
+      }
+    }).catch(fail);
+  }
+  // チャットに送る画像:長い辺 1280px まで縮小(大きすぎるときはさらに小さく)
+  function shrinkForChat(file) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var tries = [[1280, 0.8], [1024, 0.7], [800, 0.6]];
+        for (var i = 0; i < tries.length; i++) {
+          var k = Math.min(1, tries[i][0] / Math.max(img.width, img.height));
+          var c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          var out = c.toDataURL('image/jpeg', tries[i][1]);
+          if (out.length < 580000 || i === tries.length - 1) return resolve(out);
+        }
+      };
+      img.onerror = reject; img.src = url;
+    });
   }
 
   /* ---------- プロフィール(初回設定と編集) ---------- */
@@ -441,7 +589,7 @@
         var btn = this; btn.disabled = true;
         call('saveMyProfile', data).then(function () {
           S.me.nickname = nick; S.me.photo = photo; S.me.profileDone = true;
-          if (first && S.afterSetupSlug) { var slug = S.afterSetupSlug; S.afterSetupSlug = null; return call('openChat', slug); }
+          if (first && S.afterSetupRoom) { var rid = S.afterSetupRoom; S.afterSetupRoom = null; return go('#/room/' + rid); }
           toast('保存しました'); go('#/home');
         }).catch(function (e) { $('#msg').textContent = errMsg(e); btn.disabled = false; });
       };
@@ -469,7 +617,8 @@
     var reasonBox = '<div class="card stack no-print"><h2>退会・削除の理由</h2>' +
       '<label class="field"><span>理由</span><select id="reason">' + REASONS.map(function (r) { return '<option>' + r + '</option>'; }).join('') + '</select></label>' +
       '<label class="field"><span>メモ(記録に残る)</span><input type="text" id="note"></label>' +
-      (tab === 'members' ? '<label class="row small"><input type="checkbox" id="block"> Wixでもブロックする(レッスンの購入もできなくなります。悪質な場合だけ)</label>' : '') + '</div>';
+      (tab === 'members' ? '<label class="row small"><input type="checkbox" id="hidePosts" checked> この人のチャットの書き込みをすべて非表示にする</label>' +
+        '<label class="row small"><input type="checkbox" id="block"> Wixでもブロックする(レッスンの購入もできなくなります。悪質な場合だけ)</label>' : '') + '</div>';
     var reason = function () { return $('#reason').value + ($('#note').value.trim() ? ' / ' + $('#note').value.trim() : ''); };
     var show = function (body) {
       frame(head + body, 'shield');
@@ -498,7 +647,7 @@
       }).join('') + '</div>');
       $$('[data-id]').forEach(function (b) {
         twoTap(b, 'もう一度押すと退会', function () {
-          call('removeMember', b.dataset.id, $('#reason').value, $('#note').value.trim(), $('#block').checked)
+          call('removeMember', b.dataset.id, $('#reason').value, $('#note').value.trim(), $('#block').checked, $('#hidePosts').checked)
             .then(function () { toast('退会させました'); viewAdmin('members'); }).catch(function (e) { toast(errMsg(e)); b.disabled = false; });
         });
       });
@@ -523,7 +672,7 @@
     }).catch(fail);
 
     if (tab === 'log') return call('listModLog').then(function (list) {
-      var names = { 'approve-member': '承認', 'remove-member': '退会', 'delete-room': 'ルーム削除', 'delete-event': 'イベント削除', 'set-main-room': '全体ルームの指定' };
+      var names = { 'approve-member': '承認', 'remove-member': '退会', 'delete-room': 'ルーム削除', 'delete-event': 'イベント削除', 'set-main-room': '全体ルームの指定', 'hide-message': 'メッセージを非表示', 'show-message': 'メッセージを再表示' };
       show('<div class="card">' + (list.length ? list.map(function (l) {
         return '<div class="list-row"><div class="grow"><span class="xsmall muted">' + esc(fmt(l.date)) + '</span> <b>' + esc(names[l.action] || l.action) + '</b><div class="small">' + esc(l.detail) + '</div></div></div>';
       }).join('') : '<p class="muted small">記録はまだありません。</p>') + '</div>');

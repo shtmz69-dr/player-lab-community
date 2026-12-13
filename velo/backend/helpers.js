@@ -29,12 +29,16 @@ export async function logAction(by, action, targetId, detail) {
   return wixData.insert('ModLog', { by, action, targetId: targetId || '', detail: detail || '' }, SUPPRESS);
 }
 
-// ルームにメンバーを足す(Rooms の memberIds と、Wix Groups の両方)
-export async function addRoomMember(room, memberId, groupsMembers) {
+// ルームにメンバーを足す(Rooms の memberIds)
+export async function addRoomMember(room, memberId) {
   const ids = room.memberIds || [];
   if (ids.indexOf(memberId) < 0) {
     room.memberIds = ids.concat([memberId]);
     await wixData.update('Rooms', room, SUPPRESS);
   }
-  await groupsMembers.addGroupMembers({ groupId: room.groupId, memberIds: [memberId] }, SUPPRESS);
+}
+
+// ルームのメンバーかどうか
+export function isRoomMember(room, memberId) {
+  return !!room && (room.memberIds || []).indexOf(memberId) >= 0;
 }

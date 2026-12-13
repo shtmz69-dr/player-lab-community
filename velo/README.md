@@ -50,6 +50,7 @@ Wixエディタ左の「コード」パネルには、置き場所が3つあり�
 | `backend/invites.web.js` | 参加状態、プロフィール、招待リンク、申し込み、承認 | `getMyCommunityStatus` `getMyProfile` `saveMyProfile` `createInviteLink` `getInvite` `joinWithInvite` `applyToCommunity` `listPending` `approveApplicant` |
 | `backend/rooms.web.js` | ルーム(Wix Groups のグループ)とイベントの作成・一覧・削除 | `listPresets` `createRoomFromPreset` `listMyRooms` `addRoomEvent` `deleteRoomEvent` `deleteRoom` `listAllRooms` |
 | `backend/rsvp.web.js` | イベントの詳細とパート別の出欠 | `getEventDetail` `answerRsvp` |
+| `backend/chat.web.js` | ルームのチャット(読む・送る・管理者の非表示) | `listMessages` `sendMessage` `hideMessage` |
 | `backend/moderation.web.js` | メンバー一覧、退会処分、対応の記録 | `listMembers` `removeMember` `listModLog` |
 
 ページ(Wixに作るのは1ページだけ):
@@ -63,7 +64,7 @@ Wixエディタ左の「コード」パネルには、置き場所が3つあり�
 - ホーム・立ち上げ・出欠・予定の追加・プロフィール・管理は、埋め込みの中で切り替わる
 - `wix/dev.html` は、Wixの代わりに仮のデータで答えるテスト用ページ
 
-チャットは、Wix Groups のグループページ(`/group/...`)をそのまま使います。
+チャットは自前(`backend/chat.web.js` と `RoomMessages` コレクション)。Wix Groups は使いません。画面を開いている間、5秒ごとに新しいメッセージを読みに行きます。
 
 ## コレクション(CMS)
 
