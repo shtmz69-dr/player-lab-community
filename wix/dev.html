@@ -95,6 +95,7 @@
     init: function () { var q = {}; new URLSearchParams(location.search).forEach(function (v, k) { q[k] = v; }); return { loggedIn: !!db.who, query: q, baseUrl: location.origin + location.pathname.replace(/\/[^/]*$/, '') }; },
     login: function (mode) { db.who = 'new' + Date.now(); save(); return true; },
     copy: function () { return true; },
+    scrollToApp: function () { frame.scrollIntoView({ behavior: 'smooth', block: 'start' }); return true; },
     getMyCommunityStatus: function () { var p = ensure(me()); return { status: p.communityStatus, role: p.role, profileDone: !!p.profileDone, nickname: p.nickname, photo: p.photo || '' }; },
     getMyProfile: function () { return ensure(me()); },
     saveMyProfile: function (d) { var p = ensure(me()); Object.assign(p, d); p.profileDone = true; return p; },

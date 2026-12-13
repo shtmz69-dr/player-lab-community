@@ -30,7 +30,7 @@ const BACKEND = {
   listMembers, removeMember, listModLog
 };
 
-// ページ側でしかできないこと(ログイン、コピー)
+// ページ側でしかできないこと(ログイン、コピー、スクロール)
 const PAGE = {
   init: async () => ({
     loggedIn: authentication.loggedIn(),
@@ -39,6 +39,15 @@ const PAGE = {
   }),
   login: async (mode) => {
     await authentication.promptLogin({ mode: mode === 'signup' ? 'signup' : 'login' });
+    return true;
+  },
+  // 画面が切り替わったら、埋め込みの上端が見えるところまでページをスクロールする
+  scrollToApp: async () => {
+    try {
+      await $w('#app').scrollTo();
+    } catch (e) {
+      await wixWindow.scrollTo(0, 0);
+    }
     return true;
   },
   copy: async (text) => {

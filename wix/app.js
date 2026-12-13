@@ -133,6 +133,10 @@
 
   function route() {
     stopPolling();
+    // 2回目以降の画面切り替えでは、Wixのページを埋め込みの上端までスクロールする
+    // (スマホでは下のナビを押したあと、画面の途中から始まってしまうため)
+    if (S.routed) call('scrollToApp').catch(function () {});
+    S.routed = true;
     var q = S.skipQuery ? {} : S.env.query;
     if (!S.env.loggedIn) return q.join ? viewInvite(q.join) : viewWelcome(!!q.apply);
     var me = S.me;
