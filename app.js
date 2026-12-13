@@ -269,7 +269,8 @@
       '<div class="xsmall muted">' + fmtDate(e.date) + ' ・ ' + esc(e.place || '場所未定') + (opts.showRoom ? ' ・ <a href="#/room/' + esc(r.id) + '">' + esc(r.name) + '</a>' : '') + '</div>' +
       '<a class="event-title" href="#/event/' + esc(e.id) + '">' + esc(e.title) + '</a>' +
       partsHtml(e) + rsvpHtml(e) +
-      (e.deadline ? '<div class="xsmall muted">締切 ' + fmtDate(e.deadline) + '</div>' : '') +
+      '<div class="between" style="align-items:center">' + (e.deadline ? '<span class="xsmall muted">締切 ' + fmtDate(e.deadline) + '</span>' : '<span></span>') +
+      (canDeleteEvent(e) ? '<button type="button" class="link-btn link-danger" data-del-event="' + esc(e.id) + '">削除</button>' : '') + '</div>' +
       '</article>';
   }
 
@@ -328,7 +329,7 @@
     };
     fr.readAsDataURL(file);
   }
-  function msgPreview(m) { return m.text || (m.image ? '画像を送りました' : ''); }
+  function msgPreview(m) { return m.hidden ? '(非表示の投稿)' : m.text || (m.image ? '画像を送りました' : ''); }
   function photoField(u) {
     return '<div class="field"><span>プロフィール画像</span><div class="row"><span id="photoPreview">' + avatar(u, 'avatar-lg') + '</span>' +
       '<label class="btn btn-sm">画像を選ぶ<input type="file" accept="image/*" id="photoInput" class="visually-hidden"></label>' +
@@ -491,9 +492,12 @@
     if (tab === 'chat') {
       var msgs = db.messages.filter(function (m) { return m.roomId === r.id; });
       body = '<div class="chat" id="chat">' + (msgs.length ? msgs.map(function (m) {
+        if (m.system) return '<div class="msg-system">' + esc(m.text) + '<span class="xsmall"> ・ ' + fmtAgo(m.ts) + '</span></div>';
         var u = userById(m.userId) || { name: '退会したユーザー', initial: '?' };
+        if (m.hidden && !isAdmin()) return '<div class="msg-system">この投稿は管理者により非表示になりました</div>';
+        var hideBtn = isAdmin() && m.userId !== db.currentUserId ? ' <button type="button" class="link-btn link-danger" data-hide-msg="' + esc(m.id) + '">' + (m.hidden ? '元に戻す' : '非表示') + '</button>' : '';
         return '<div class="msg' + (m.userId === db.currentUserId ? ' mine' : '') + (m.important ? ' important' : '') + '">' + avatar(u) +
-          '<div class="msg-body"><div class="msg-meta">' + esc(u.name) + ' ・ ' + fmtAgo(m.ts) + (m.important ? ' ・ <b>重要</b>' : '') + '</div>' + (m.text ? '<div class="msg-text">' + esc(m.text) + '</div>' : '') + (m.image ? '<button type="button" class="msg-img" data-view-img="' + esc(m.id) + '" aria-label="画像を大きく見る"><img src="' + esc(m.image) + '" alt="送られた画像"></button>' : '') + '</div></div>';
+          '<div class="msg-body"><div class="msg-meta">' + esc(u.name) + ' ・ ' + fmtAgo(m.ts) + (m.important ? ' ・ <b>重要</b>' : '') + (m.hidden ? ' ・ <b>非表示中</b>' : '') + hideBtn + '</div>' + (m.text ? '<div class="msg-text">' + esc(m.text) + '</div>' : '') + (m.image ? '<button type="button" class="msg-img" data-view-img="' + esc(m.id) + '" aria-label="画像を大きく見る"><img src="' + esc(m.image) + '" alt="送られた画像"></button>' : '') + '</div></div>';
       }).join('') : '<p class="empty">まだメッセージはありません。最初のひとことをどうぞ。</p>') + '</div>';
       if (canPost(r)) {
         body += '<form class="composer" data-post="' + esc(r.id) + '"><label class="sr" style="position:absolute;left:-9999px" for="msgInput">メッセージ</label><label class="btn img-btn" title="画像を送る"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></svg><span class="visually-hidden">画像を送る</span><input type="file" accept="image/*" id="chatImage" class="visually-hidden" data-room="' + esc(r.id) + '"></label><textarea id="msgInput" name="text" placeholder="メッセージを入力(Ctrl+Enterで送信)" required></textarea>' +
@@ -538,6 +542,7 @@
     var notYet = roomMembers(r).filter(function (uid) { return answered.indexOf(uid) < 0; });
     return '<a class="back" href="#/room/' + esc(r.id) + '">← ' + esc(r.name) + '</a>' +
       '<div class="layout"><div class="layout-main stack-lg">' + eventCard(e) +
+      (canDeleteEvent(e) ? '<div><button class="btn btn-danger-outline" data-del-event="' + esc(e.id) + '">このイベントを削除</button></div>' : '') +
       (e.note ? '<section class="card"><h2 style="font-size:16px">メモ</h2><p style="white-space:pre-wrap;margin:8px 0 0">' + esc(e.note) + '</p></section>' : '') +
       '<section class="stack"><h2>回答</h2><div class="list">' + (answers.length ? answers.map(function (a) {
         var u = userById(a.userId); if (!u) return '';
@@ -674,14 +679,25 @@
         return '<tr><td><a href="#/room/' + esc(r.id) + '">' + esc(r.name) + '</a>' + (r.hidden ? ' <span class="tag">非表示中</span>' : '') + '</td><td>' + VIS_LABEL[r.visibility] + '</td><td>' + roomMembers(r).length + '人</td><td>' + esc((userById(r.ownerId) || {}).name) + '</td><td>' +
           (r.visibility === 'admin' ? '' : '<button class="btn btn-sm" data-hide="' + esc(r.id) + '">' + (r.hidden ? '表示する' : '非表示にする') + '</button>') + '</td></tr>';
       }).join('') + '</tbody></table></div></section>' +
-      '<section class="stack"><h2>メンバー</h2><div class="card table-wrap" style="padding:0"><table><thead><tr><th>名前</th><th>区分</th><th>楽器</th><th>状態</th><th></th></tr></thead><tbody>' +
+      '<section class="stack"><h2>イベント</h2><p class="small muted">問題のあるイベントは、ここから削除できます。削除するとルームのチャットに理由が表示されます。</p>' +
+      (db.events.length ? '<div class="card table-wrap" style="padding:0"><table><thead><tr><th>イベント</th><th>ルーム</th><th>日時</th><th>回答</th><th></th></tr></thead><tbody>' +
+      db.events.slice().sort(function (a, b) { return new Date(a.date) - new Date(b.date); }).map(function (e) {
+        var r = roomById(e.roomId) || { name: '—' };
+        return '<tr><td><a href="#/event/' + esc(e.id) + '">' + esc(e.title) + '</a></td><td>' + esc(r.name) + '</td><td>' + fmtDate(e.date) + '</td><td>' + db.rsvps.filter(function (x) { return x.eventId === e.id; }).length + '人</td><td><button class="btn btn-sm btn-danger-outline" data-del-event="' + esc(e.id) + '">削除</button></td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p class="empty">イベントはありません</p>') + '</section>' +
+      '<section class="stack"><h2>メンバー</h2><p class="small muted">「一時停止」はあとで戻せます。荒らしや規約違反には「退会させる」を使います。</p><div class="card table-wrap" style="padding:0"><table><thead><tr><th>名前</th><th>区分</th><th>楽器</th><th>状態</th><th></th></tr></thead><tbody>' +
       db.users.map(function (u) {
-        var st = u.status === 'active' ? '利用中' : u.status === 'pending' ? '<span class="chip chip-need">承認待ち</span>' : '利用停止';
-        var act = u.role === 'admin' ? '' : u.status === 'pending' ? '<button class="btn btn-sm btn-accent" data-approve="' + esc(u.id) + '">承認する</button>' :
-          '<button class="btn btn-sm" data-suspend="' + esc(u.id) + '">' + (u.status === 'active' ? '利用停止' : '利用再開') + '</button>';
+        var st = u.status === 'active' ? '利用中' : u.status === 'pending' ? '<span class="chip chip-need">承認待ち</span>' : u.status === 'removed' ? '<span class="chip">退会(' + esc(u.removedReason || '') + ')</span>' : '利用停止';
+        var act = u.role === 'admin' || u.status === 'removed' ? '' : u.status === 'pending' ? '<button class="btn btn-sm btn-accent" data-approve="' + esc(u.id) + '">承認する</button>' :
+          '<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn btn-sm" data-suspend="' + esc(u.id) + '">' + (u.status === 'active' ? '一時停止' : '利用再開') + '</button><button class="btn btn-sm btn-danger-outline" data-remove-member="' + esc(u.id) + '">退会させる</button></div>';
         var extra = u.approvedBy === 'link' ? '<div class="xsmall muted">招待リンクで自動承認(' + esc((userById(u.invitedBy) || {}).name || '') + 'さんの紹介)</div>' : u.status === 'pending' ? '<div class="xsmall muted">' + (u.invitedRoom ? '招待: ' + esc((userById(u.invitedBy) || {}).name || '') + 'さん →「' + esc((roomById(u.invitedRoom) || {}).name || '') + '」' : '申し込み' + (u.applyNote ? ':' + esc(u.applyNote) : '')) + '</div>' : '';
         return '<tr><td>' + esc(u.name) + extra + '</td><td>' + roleLabel(u) + '</td><td>' + esc(u.main) + '</td><td>' + st + '</td><td>' + act + '</td></tr>';
       }).join('') + '</tbody></table></div></section>' +
+      '<section class="stack"><h2>対応の記録</h2>' + ((db.modLog || []).length ? '<div class="list">' + db.modLog.slice(0, 30).map(function (l) {
+        var label = { 'remove-member': '退会', 'delete-event': 'イベント削除', 'hide-message': '投稿を非表示', 'show-message': '投稿を元に戻す' }[l.action] || l.action;
+        var who = l.targetId ? (userById(l.targetId) || {}).name || '' : '';
+        return '<div class="list-row"><span class="tag">' + esc(label) + '</span><span class="grow"><span class="small bold ellipsis">' + esc((who ? who + ' ・ ' : '') + (l.detail || '')) + '</span><span class="xsmall muted">' + fmtDate(l.ts) + ' ・ ' + esc((userById(l.by) || {}).name || '') + '</span></span></div>';
+      }).join('') + '</div>' : '<p class="empty">まだ記録はありません</p>') + '</section>' +
       '<section class="card stack"><h2 style="font-size:16px">管理者ルームに投稿する</h2><p class="small muted">全メンバーに届くお知らせです。「重要」を付けると、通知をオフにしている人にも届きます。</p><a class="btn btn-dark" style="align-self:flex-start" href="#/room/r0">Player Lab 本部を開く</a></section></div>';
   }
 
@@ -836,7 +852,7 @@
       var date = fromLocalInput(readWhen(fd, 'ev'));
       if (!date) { toast('日付を選んでください'); return; }
       var dl = new Date(new Date(date).getTime() - Number(fd.get('dl') || 3) * DAY).toISOString();
-      db.events.push({ id: uid('e'), roomId: f.dataset.room, title: String(fd.get('title')), date: date, place: String(fd.get('place') || ''), deadline: dl, note: String(fd.get('note') || ''), repeat: 'none' });
+      db.events.push({ id: uid('e'), createdBy: db.currentUserId, roomId: f.dataset.room, title: String(fd.get('title')), date: date, place: String(fd.get('place') || ''), deadline: dl, note: String(fd.get('note') || ''), repeat: 'none' });
       save(); closeModal(); toast('イベントを追加しました'); render(); return;
     }
     if (f.id === 'wizForm') {
@@ -849,7 +865,7 @@
       db.rooms.push(room);
       if (w.date) {
         var iso = fromLocalInput(w.date);
-        db.events.push({ id: uid('e'), roomId: room.id, title: room.name, date: iso, place: String(w.place || ''), deadline: new Date(new Date(iso).getTime() - 3 * DAY).toISOString(), note: w.repeat === 'weekly' ? '毎週' : w.repeat === 'biweekly' ? '隔週' : '', repeat: w.repeat });
+        db.events.push({ id: uid('e'), createdBy: db.currentUserId, roomId: room.id, title: room.name, date: iso, place: String(w.place || ''), deadline: new Date(new Date(iso).getTime() - 3 * DAY).toISOString(), note: w.repeat === 'weekly' ? '毎週' : w.repeat === 'biweekly' ? '隔週' : '', repeat: w.repeat });
       }
       var cnt = sendInvites(room.id, fd.getAll('to'), fd.get('note'));
       save(); wizard = null; toast('ルームを作りました' + (cnt ? '(' + cnt + '人を誘いました)' : ''));
@@ -1111,12 +1127,94 @@
     }
   });
 
+  // ---------- 削除と管理者の対応 ----------
+  var REMOVE_REASONS = ['荒らし・迷惑な投稿', '規約違反', '本人の希望', 'その他'];
+  function canDeleteEvent(e) {
+    var r = roomById(e.roomId);
+    return isAdmin() || e.createdBy === db.currentUserId || (r && r.ownerId === db.currentUserId);
+  }
+  function logAction(entry) {
+    db.modLog = db.modLog || [];
+    entry.ts = new Date().toISOString(); entry.by = db.currentUserId;
+    db.modLog.unshift(entry);
+  }
+  function systemMessage(roomId, text) {
+    db.messages.push({ id: uid('m'), roomId: roomId, userId: 'system', system: true, text: text, ts: new Date().toISOString(), important: false });
+  }
+  function deleteEventModal(eventId) {
+    var e = eventById(eventId); if (!e) return;
+    var answered = db.rsvps.filter(function (x) { return x.eventId === e.id; }).length;
+    var asAdmin = isAdmin() && e.createdBy !== db.currentUserId && roomById(e.roomId).ownerId !== db.currentUserId;
+    openModal('<h2>イベントを削除しますか?</h2><p class="small"><b>' + esc(e.title) + '</b>(' + fmtDate(e.date) + ')を削除します。' + (answered ? '回答済みの ' + answered + '人の出欠も消えます。' : '') + '元に戻すことはできません。</p>' +
+      '<form class="stack" id="delEventForm" data-event="' + esc(e.id) + '">' +
+      (asAdmin ? '<label class="field"><span>削除の理由(ルームに表示されます)</span><input type="text" name="reason" placeholder="例: 規約に合わない内容だったため"></label>' : '<label class="check" style="border-radius:10px"><input type="checkbox" name="notify" checked> ルームのチャットに「削除しました」と知らせる</label>') +
+      '<div class="row"><button class="btn btn-danger" type="submit">削除する</button><button class="btn" type="button" data-close-modal>やめる</button></div></form>');
+  }
+  function removeMemberModal(userId) {
+    var u = userById(userId); if (!u) return;
+    var posts = db.messages.filter(function (m) { return m.userId === u.id && !m.hidden; }).length;
+    openModal('<h2>' + esc(u.name) + 'さんを退会させますか?</h2>' +
+      '<p class="small">退会させると、すべてのルームから外れ、ログインできなくなります。本番ではWixの会員管理で「ブロック」も行い、同じメールアドレスで登録し直せないようにします。</p>' +
+      '<form class="stack" id="removeForm" data-user="' + esc(u.id) + '">' +
+      '<fieldset class="field" style="border:0;padding:0;margin:0"><legend class="small bold">理由</legend><div class="checks">' + REMOVE_REASONS.map(function (r, i) { return '<label class="check"><input type="radio" name="reason" value="' + esc(r) + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(r) + '</label>'; }).join('') + '</div></fieldset>' +
+      '<label class="field"><span>メモ(管理者だけが見られます)</span><input type="text" name="note" placeholder="例: 12/13 セッション会ルームで暴言"></label>' +
+      '<label class="check" style="border-radius:10px"><input type="checkbox" name="hidePosts" checked> この人の投稿(' + posts + '件)をすべて非表示にする</label>' +
+      '<div class="row"><button class="btn btn-danger" type="submit">退会させる</button><button class="btn" type="button" data-close-modal>やめる</button></div></form>');
+  }
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest('button'); if (!el) return;
+    var d = el.dataset;
+    if (d.delEvent) { deleteEventModal(d.delEvent); return; }
+    if (d.removeMember) { removeMemberModal(d.removeMember); return; }
+    if (d.hideMsg) {
+      var m = db.messages.find(function (x) { return x.id === d.hideMsg; }); if (!m) return;
+      m.hidden = !m.hidden;
+      logAction({ action: m.hidden ? 'hide-message' : 'show-message', targetId: m.userId, roomId: m.roomId, detail: (m.text || '画像').slice(0, 40) });
+      save(); render(); toast(m.hidden ? '投稿を非表示にしました' : '投稿を元に戻しました'); return;
+    }
+  });
+  document.addEventListener('submit', function (ev) {
+    var f = ev.target;
+    if (f.id === 'delEventForm') {
+      ev.preventDefault();
+      var fd = new FormData(f); var e = eventById(f.dataset.event); if (!e) return;
+      var asAdmin = isAdmin() && e.createdBy !== db.currentUserId && roomById(e.roomId).ownerId !== db.currentUserId;
+      db.events = db.events.filter(function (x) { return x.id !== e.id; });
+      db.rsvps = db.rsvps.filter(function (x) { return x.eventId !== e.id; });
+      var reason = String(fd.get('reason') || '').trim();
+      if (asAdmin) {
+        systemMessage(e.roomId, '管理者がイベント「' + e.title + '」(' + fmtDate(e.date) + ')を削除しました。' + (reason ? '理由: ' + reason : ''));
+        logAction({ action: 'delete-event', roomId: e.roomId, detail: e.title + '(' + fmtDate(e.date) + ')' + (reason ? ' 理由: ' + reason : '') });
+      } else if (fd.get('notify')) {
+        systemMessage(e.roomId, me().name + 'さんがイベント「' + e.title + '」(' + fmtDate(e.date) + ')を削除しました。');
+      }
+      save(); closeModal(); toast('イベントを削除しました');
+      if (location.hash.indexOf('#/event/') === 0) location.hash = '#/room/' + e.roomId; else render();
+      return;
+    }
+    if (f.id === 'removeForm') {
+      ev.preventDefault();
+      var fd2 = new FormData(f); var u = userById(f.dataset.user); if (!u || u.role === 'admin') return;
+      var now = Date.now();
+      u.status = 'removed'; u.removedReason = String(fd2.get('reason')); u.removedAt = new Date().toISOString();
+      db.rooms.forEach(function (r) { r.members = r.members.filter(function (id) { return id !== u.id; }); });
+      db.invites.forEach(function (i) { if ((i.toId === u.id || i.fromId === u.id) && i.status === 'sent') i.status = 'cancelled'; });
+      db.links.forEach(function (l) { if (l.createdBy === u.id) l.expires = new Date(now - 1000).toISOString(); });
+      db.rsvps = db.rsvps.filter(function (x) { var e = eventById(x.eventId); return !(x.userId === u.id && e && new Date(e.date).getTime() > now); });
+      var hidden = 0;
+      if (fd2.get('hidePosts')) db.messages.forEach(function (m) { if (m.userId === u.id && !m.hidden) { m.hidden = true; hidden++; } });
+      logAction({ action: 'remove-member', targetId: u.id, detail: u.removedReason + (fd2.get('note') ? ' / ' + fd2.get('note') : '') + (hidden ? '(投稿' + hidden + '件を非表示)' : '') });
+      save(); closeModal(); toast(u.name + 'さんを退会させました'); render();
+      return;
+    }
+  });
+
   // ---------- render / routing ----------
   function render() {
     var u = me();
     if (!u && db.currentUserId) { db.currentUserId = null; }
     var sel = $('#userSwitch');
-    sel.innerHTML = '<option value=""' + (!u ? ' selected' : '') + '>未ログイン(初めて来た人)</option>' + db.users.map(function (x) { return '<option value="' + esc(x.id) + '"' + (u && x.id === u.id ? ' selected' : '') + '>' + esc(x.name) + '(' + roleLabel(x) + (x.status === 'pending' ? '・承認待ち' : x.status === 'suspended' ? '・停止中' : x.profileDone === false ? '・初回設定前' : '') + ')</option>'; }).join('');
+    sel.innerHTML = '<option value=""' + (!u ? ' selected' : '') + '>未ログイン(初めて来た人)</option>' + db.users.map(function (x) { return '<option value="' + esc(x.id) + '"' + (u && x.id === u.id ? ' selected' : '') + '>' + esc(x.name) + '(' + roleLabel(x) + (x.status === 'pending' ? '・承認待ち' : x.status === 'suspended' ? '・停止中' : x.status === 'removed' ? '・退会' : x.profileDone === false ? '・初回設定前' : '') + ')</option>'; }).join('');
     document.body.classList.toggle('logged-out', !u);
     var av = $('#meAvatar'); if (u) { av.innerHTML = avatarInner(u); av.href = '#/profile/' + u.id; }
     $('#adminNav').hidden = !u || !isAdmin();
@@ -1135,6 +1233,7 @@
 
     var html;
     if (u.status === 'pending') html = pagePending(u);
+    else if (u.status === 'removed') html = '<div class="card stack" style="max-width:520px;margin:24px auto"><h1>このアカウントは退会になりました</h1><p class="small">利用規約に沿って、管理者が退会の手続きをしました。</p></div>';
     else if (u.status === 'suspended') html = '<div class="card" style="max-width:520px;margin:24px auto"><h1>利用が停止されています</h1><p class="small">管理者にお問い合わせください。</p></div>';
     else switch (page) {
       case 'home': html = pageHome(); break;
