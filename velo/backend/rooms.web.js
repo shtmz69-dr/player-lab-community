@@ -1,42 +1,118 @@
 // backend/rooms.web.js
-// プリセットからルーム(= Wix Groups のグループ)を作る/消す。
-// 使うコレクション:Rooms(groupId, preset, name, ownerId, memo, visibility)
+// ルーム(= Wix Groups のグループ)とルームのイベント。
+// チャットは Wix Groups のグループページをそのまま使う。
 
 import { Permissions, webMethod } from 'wix-web-module';
 import { currentMember } from 'wix-members-backend';
 import { groups } from 'wix-groups-backend';
 import wixData from 'wix-data';
-import { PRESETS } from 'backend/presets';
-import { isAdmin, logAction } from 'backend/helpers';
+import { PRESETS, PARTS } from 'backend/presets';
+import { SUPPRESS, DAY, isAdmin, isActive, logAction } from 'backend/helpers';
 
-const SUPPRESS = { suppressAuth: true };
+// プリセット一覧(「プロジェクトを始める」のドロップダウン用)
+export const listPresets = webMethod(Permissions.SiteMember, async () => {
+  return Object.keys(PRESETS).map((id) => ({ value: id, label: PRESETS[id].name }));
+});
 
-// 「プロジェクトを始める」:プリセットを選んで、名前と公開範囲を決めるだけ
-export const createRoomFromPreset = webMethod(Permissions.SiteMember, async (presetId, name, visibility, description) => {
-  const preset = PRESETS[presetId] || PRESETS.free;
+// プロジェクトを始める:プリセット・名前・公開範囲・最初の日時と場所
+export const createRoomFromPreset = webMethod(Permissions.SiteMember, async (presetId, name, visibility, start, place) => {
   const me = await currentMember.getMember();
+  if (!(await isActive(me._id))) throw new Error('コミュニティに参加している人だけが作れます');
+  const preset = PRESETS[presetId] || PRESETS.free;
+  const isPublic = visibility === 'PUBLIC';
 
-  // privacyStatus の値は公式の例にある 'PUBLIC' / 'PRIVATE' を使う
   const group = await groups.createGroup({
     name: name || preset.name,
-    description: description || '',
-    privacyStatus: visibility === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE'
+    privacyStatus: isPublic ? 'PUBLIC' : 'PRIVATE'
   });
-  // 作った人はグループの管理者になる
 
   const room = await wixData.insert('Rooms', {
     groupId: group._id,
+    slug: group.slug,
     preset: presetId,
     name: group.name,
     ownerId: me._id,
+    memberIds: [me._id],
     memo: preset.memo,
-    visibility: visibility === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE'
+    visibility: isPublic ? 'PUBLIC' : 'PRIVATE'
   }, SUPPRESS);
 
-  return { roomId: room._id, groupId: group._id, options: preset.options, parts: preset.parts };
+  if (start) {
+    await wixData.insert('RoomEvents', {
+      roomId: room._id, title: room.name, start: new Date(start), place: place || '',
+      deadline: new Date(new Date(start).getTime() - 3 * DAY), createdBy: me._id
+    }, SUPPRESS);
+  }
+  return { roomId: room._id, slug: room.slug };
 });
 
-// ルームの削除:作った人か管理者だけ
+// ホーム画面:自分が立ち上げたプロジェクトと、進行中のプロジェクト
+export const listMyRooms = webMethod(Permissions.SiteMember, async () => {
+  const me = await currentMember.getMember();
+  const res = await wixData.query('Rooms').hasSome('memberIds', [me._id]).limit(100).find(SUPPRESS);
+  const now = new Date();
+  const cards = [];
+  for (const room of res.items) {
+    const ev = await wixData.query('RoomEvents').eq('roomId', room._id).gt('start', now).ascending('start').limit(1).find(SUPPRESS);
+    const next = ev.items[0];
+    const preset = PRESETS[room.preset] || PRESETS.free;
+    let rsvp = null;
+    let missing = [];
+    let waiting = 0;
+    if (next) {
+      const answers = await wixData.query('SessionRSVP').eq('eventId', next._id).limit(1000).find(SUPPRESS);
+      const mine = answers.items.find((a) => a.memberId === me._id);
+      rsvp = mine ? preset.options[mine.answer] : null;
+      if (preset.parts) {
+        const parts = answers.items.filter((a) => a.answer === 0).map((a) => a.part);
+        missing = PARTS.filter((p) => parts.indexOf(p) < 0);
+      }
+      waiting = (room.memberIds || []).length - answers.items.length;
+    }
+    cards.push({
+      _id: room._id,
+      name: room.name,
+      slug: room.slug,
+      presetName: preset.name,
+      owned: room.ownerId === me._id,
+      memberCount: (room.memberIds || []).length,
+      nextEventId: next ? next._id : null,
+      nextStart: next ? next.start : null,
+      nextPlace: next ? next.place : '',
+      myRsvp: rsvp,
+      waiting: Math.max(0, waiting),
+      missing
+    });
+  }
+  return { owned: cards.filter((c) => c.owned), joined: cards.filter((c) => !c.owned) };
+});
+
+// ルームにイベントを足す
+export const addRoomEvent = webMethod(Permissions.SiteMember, async (roomId, title, start, place, deadlineDays) => {
+  const me = await currentMember.getMember();
+  const room = await wixData.get('Rooms', roomId, SUPPRESS);
+  if (!room || (room.memberIds || []).indexOf(me._id) < 0) throw new Error('このルームのメンバーだけが追加できます');
+  return wixData.insert('RoomEvents', {
+    roomId, title: title || room.name, start: new Date(start), place: place || '',
+    deadline: new Date(new Date(start).getTime() - (deadlineDays || 3) * DAY), createdBy: me._id
+  }, SUPPRESS);
+});
+
+// イベントを消す:作った人・ルームの作成者・管理者
+export const deleteRoomEvent = webMethod(Permissions.SiteMember, async (eventId, reason) => {
+  const me = await currentMember.getMember();
+  const ev = await wixData.get('RoomEvents', eventId, SUPPRESS);
+  if (!ev) return { ok: false };
+  const room = await wixData.get('Rooms', ev.roomId, SUPPRESS);
+  const admin = await isAdmin(me._id);
+  if (ev.createdBy !== me._id && (!room || room.ownerId !== me._id) && !admin) throw new Error('削除できません');
+  await removeAll('SessionRSVP', 'eventId', eventId);
+  await wixData.remove('RoomEvents', eventId, SUPPRESS);
+  if (admin && ev.createdBy !== me._id) await logAction(me._id, 'delete-event', ev.createdBy, ev.title + (reason ? ' 理由: ' + reason : ''));
+  return { ok: true };
+});
+
+// ルームを消す:作った人か管理者だけ
 export const deleteRoom = webMethod(Permissions.SiteMember, async (roomId, reason) => {
   const me = await currentMember.getMember();
   const room = await wixData.get('Rooms', roomId, SUPPRESS);
@@ -44,15 +120,23 @@ export const deleteRoom = webMethod(Permissions.SiteMember, async (roomId, reaso
   const admin = await isAdmin(me._id);
   if (room.ownerId !== me._id && !admin) throw new Error('削除できるのは作った人か管理者だけです');
 
-  // deleteGroup の引数は公式リファレンスで要確認
+  // TODO: deleteGroup の引数は公式リファレンスで確認する
   await groups.deleteGroup(room.groupId, SUPPRESS);
-  // 出欠や招待リンクも消す
-  await removeAll('SessionRSVP', 'roomId', roomId);
+  const evs = await wixData.query('RoomEvents').eq('roomId', roomId).limit(1000).find(SUPPRESS);
+  for (const ev of evs.items) await removeAll('SessionRSVP', 'eventId', ev._id);
+  await removeAll('RoomEvents', 'roomId', roomId);
   await removeAll('Invites', 'roomId', roomId);
   await wixData.remove('Rooms', roomId, SUPPRESS);
-
   if (room.ownerId !== me._id) await logAction(me._id, 'delete-room', room.ownerId, room.name + (reason ? ' 理由: ' + reason : ''));
   return { ok: true };
+});
+
+// 管理画面用:すべてのルーム
+export const listAllRooms = webMethod(Permissions.SiteMember, async () => {
+  const me = await currentMember.getMember();
+  if (!(await isAdmin(me._id))) throw new Error('管理者だけが使えます');
+  const res = await wixData.query('Rooms').limit(1000).find(SUPPRESS);
+  return res.items.map((r) => ({ _id: r._id, name: r.name, memberCount: (r.memberIds || []).length, visibility: r.visibility }));
 });
 
 async function removeAll(collection, field, value) {

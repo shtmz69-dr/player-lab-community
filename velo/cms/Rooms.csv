@@ -1,0 +1,2 @@
+name,preset,groupId,slug,ownerId,memberIds,memo,visibility
+サンプル(インポート後に削除),session,sample-group-id,sample-slug,sample-member-id,sample-member-id,曲リスト:,PRIVATE

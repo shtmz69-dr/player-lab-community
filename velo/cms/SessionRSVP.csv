@@ -1,0 +1,2 @@
+eventId,roomId,memberId,answer,part,comment
+sample-event-id,sample-room-id,sample-member-id,0,Dr,サンプル(インポート後に削除)

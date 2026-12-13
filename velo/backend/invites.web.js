@@ -1,21 +1,16 @@
 // backend/invites.web.js
-// コミュニティへの参加と招待リンク。
+// 参加の状態・招待リンク・申し込み・プロフィール。
 //
-// 前提:Wixの会員登録は「自動承認」のまま(レッスン購入や体験申し込みを止めないため)。
-// コミュニティに入れるかどうかは、MusicProfile の communityStatus で別に管理する。
-//   active  … 参加中(Drum Lab.生、招待リンクから来た人、承認された人)
-//   pending … 承認待ち(会場QR・申し込みから来た人)
-//   removed … 退会(荒らし・規約違反)
-//
-// 使うコレクション:Invites(権限は「管理者のみ」)、MusicProfile、Rooms
+// 前提:Wixの会員登録は「自動承認」のまま。コミュニティに入れるかどうかは
+// MusicProfile の communityStatus で管理する。
+//   none(未申し込み) / pending(承認待ち) / active(参加中) / removed(退会)
 
 import { Permissions, webMethod } from 'wix-web-module';
-import { authentication, currentMember } from 'wix-members-backend';
-import { members } from 'wix-groups-backend';
+import { currentMember } from 'wix-members-backend';
+import { members as groupMembers } from 'wix-groups-backend';
 import wixData from 'wix-data';
-import { isAdmin, logAction, getProfile } from 'backend/helpers';
+import { SUPPRESS, DAY, getProfile, isAdmin, logAction, addRoomMember } from 'backend/helpers';
 
-const SUPPRESS = { suppressAuth: true };
 const LINK_DAYS = 7;
 
 function randomCode() {
@@ -27,25 +22,45 @@ function randomCode() {
 
 // Drum Lab.生かどうか。My Drum Lab のデータの持ち方に合わせて書き換える
 async function isDrumLabStudent(memberId) {
-  // TODO: My Drum Lab のコレクション名と項目名に合わせる(例:'DrumLabStudents' に memberId があるか)
+  // TODO: My Drum Lab のコレクション名と項目名に合わせる
+  // 例:const res = await wixData.query('DrumLabStudents').eq('memberId', memberId).find(SUPPRESS);
+  //     return res.items.length > 0;
   return false;
 }
 
-// コミュニティのページを開いたときに呼ぶ:自分の状態を返す(プロフィールがなければ作る)
+async function ensureProfile(me) {
+  const found = await getProfile(me._id);
+  if (found) return found;
+  const student = await isDrumLabStudent(me._id);
+  return wixData.insert('MusicProfile', {
+    memberId: me._id,
+    nickname: (me.profile && me.profile.nickname) || '',
+    role: student ? 'drumlab' : 'member',
+    communityStatus: student ? 'active' : 'none',
+    profileDone: false
+  }, SUPPRESS);
+}
+
+// コミュニティのページを開いたときに呼ぶ
 export const getMyCommunityStatus = webMethod(Permissions.SiteMember, async () => {
   const me = await currentMember.getMember();
-  let profile = await getProfile(me._id);
-  if (!profile) {
-    const student = await isDrumLabStudent(me._id);
-    profile = await wixData.insert('MusicProfile', {
-      memberId: me._id,
-      nickname: (me.profile && me.profile.nickname) || '',
-      role: student ? 'drumlab' : 'member',
-      communityStatus: student ? 'active' : 'none', // none = まだ申し込んでいない
-      profileDone: false
-    }, SUPPRESS);
-  }
-  return { status: profile.communityStatus, role: profile.role, profileDone: !!profile.profileDone };
+  const p = await ensureProfile(me);
+  return { status: p.communityStatus, role: p.role, profileDone: !!p.profileDone, nickname: p.nickname };
+});
+
+// 自分のプロフィールを読む/保存する(初回設定とプロフィール編集)
+export const getMyProfile = webMethod(Permissions.SiteMember, async () => {
+  const me = await currentMember.getMember();
+  return ensureProfile(me);
+});
+
+export const saveMyProfile = webMethod(Permissions.SiteMember, async (data) => {
+  const me = await currentMember.getMember();
+  const p = await ensureProfile(me);
+  const allowed = ['nickname', 'main', 'sub', 'level', 'genres', 'artists', 'wantSongs', 'bio'];
+  allowed.forEach((k) => { if (data[k] !== undefined) p[k] = data[k]; });
+  p.profileDone = true;
+  return wixData.update('MusicProfile', p, SUPPRESS);
 });
 
 // ルームのメンバーが招待リンクを作る
@@ -53,17 +68,15 @@ export const createInviteLink = webMethod(Permissions.SiteMember, async (roomId)
   const me = await currentMember.getMember();
   const room = await wixData.get('Rooms', roomId, SUPPRESS);
   if (!room) throw new Error('ルームが見つかりません');
-  // TODO: me がこのルーム(グループ)のメンバーかを確認する
-
+  if ((room.memberIds || []).indexOf(me._id) < 0) throw new Error('このルームのメンバーだけが作れます');
   const code = randomCode();
   await wixData.insert('Invites', {
-    code, roomId, groupId: room.groupId, createdBy: me._id,
-    expires: new Date(Date.now() + LINK_DAYS * 24 * 60 * 60 * 1000)
+    code, roomId, createdBy: me._id, expires: new Date(Date.now() + LINK_DAYS * DAY)
   }, SUPPRESS);
-  return { code }; // ページ側で https://サイト/join?code=... の形にする
+  return { code };
 });
 
-// 招待リンクの中身を見る(「〇〇さんから△△に誘われています」の表示用)
+// 招待リンクの中身(「△△に誘われています」の表示用)
 export const getInvite = webMethod(Permissions.Anyone, async (code) => {
   const invite = await findValidInvite(code);
   if (!invite) return { valid: false };
@@ -71,33 +84,36 @@ export const getInvite = webMethod(Permissions.Anyone, async (code) => {
   return { valid: true, roomName: room ? room.name : '' };
 });
 
-// 招待リンクで参加する(ログイン済みの人が呼ぶ)
-// 会員登録がまだの人は、/join ページでWixの登録画面を出してから、これを呼ぶ
+// 招待リンクで参加する(ログイン済みの人が呼ぶ)。承認なしで参加中になる
 export const joinWithInvite = webMethod(Permissions.SiteMember, async (code) => {
   const invite = await findValidInvite(code);
   if (!invite) return { ok: false, reason: 'リンクが無効か、期限が切れています' };
   const me = await currentMember.getMember();
-  const profile = await ensureProfile(me);
-  if (profile.communityStatus === 'removed') return { ok: false, reason: 'このアカウントは参加できません' };
+  const p = await ensureProfile(me);
+  if (p.communityStatus === 'removed') return { ok: false, reason: 'このアカウントは参加できません' };
 
-  await members.addGroupMembers({ groupId: invite.groupId, memberIds: [me._id] }, SUPPRESS);
-  await wixData.update('MusicProfile', Object.assign(profile, {
-    communityStatus: 'active',
-    invitedBy: profile.invitedBy || invite.createdBy,
-    approvedBy: profile.approvedBy || 'link'
-  }), SUPPRESS);
-  return { ok: true, roomId: invite.roomId };
+  const room = await wixData.get('Rooms', invite.roomId, SUPPRESS);
+  if (!room) return { ok: false, reason: 'ルームが見つかりません' };
+  await addRoomMember(room, me._id, groupMembers);
+
+  p.communityStatus = 'active';
+  p.invitedBy = p.invitedBy || invite.createdBy;
+  p.approvedBy = p.approvedBy || 'link';
+  await wixData.update('MusicProfile', p, SUPPRESS);
+  return { ok: true, roomId: room._id, slug: room.slug, profileDone: !!p.profileDone };
 });
 
 // 申し込み(会場QRなど、紹介なし):承認待ちにする
 export const applyToCommunity = webMethod(Permissions.SiteMember, async (instrument, note) => {
   const me = await currentMember.getMember();
-  const profile = await ensureProfile(me);
-  if (profile.communityStatus === 'active') return { ok: true, status: 'active' };
-  if (profile.communityStatus === 'removed') return { ok: false, reason: 'このアカウントは参加できません' };
-  await wixData.update('MusicProfile', Object.assign(profile, {
-    communityStatus: 'pending', main: instrument, applyNote: note || '', appliedAt: new Date()
-  }), SUPPRESS);
+  const p = await ensureProfile(me);
+  if (p.communityStatus === 'active') return { ok: true, status: 'active' };
+  if (p.communityStatus === 'removed') return { ok: false, reason: 'このアカウントは参加できません' };
+  p.communityStatus = 'pending';
+  p.main = instrument;
+  p.applyNote = note || '';
+  p.appliedAt = new Date();
+  await wixData.update('MusicProfile', p, SUPPRESS);
   return { ok: true, status: 'pending' };
 });
 
@@ -106,29 +122,21 @@ export const listPending = webMethod(Permissions.SiteMember, async () => {
   const me = await currentMember.getMember();
   if (!(await isAdmin(me._id))) throw new Error('管理者だけが使えます');
   const res = await wixData.query('MusicProfile').eq('communityStatus', 'pending').ascending('appliedAt').find(SUPPRESS);
-  return res.items.map((p) => ({ memberId: p.memberId, nickname: p.nickname, main: p.main, applyNote: p.applyNote, appliedAt: p.appliedAt }));
+  return res.items.map((p) => ({ _id: p._id, memberId: p.memberId, nickname: p.nickname, main: p.main, applyNote: p.applyNote }));
 });
 
 // 管理者:承認する
 export const approveApplicant = webMethod(Permissions.SiteMember, async (memberId) => {
   const me = await currentMember.getMember();
   if (!(await isAdmin(me._id))) throw new Error('管理者だけが使えます');
-  const profile = await getProfile(memberId);
-  if (!profile) return { ok: false };
-  await wixData.update('MusicProfile', Object.assign(profile, { communityStatus: 'active', approvedBy: me._id }), SUPPRESS);
-  await logAction(me._id, 'approve-member', memberId, profile.applyNote || '');
-  // TODO: 承認のお知らせメール(Wixの自動メール / triggeredEmails)
+  const p = await getProfile(memberId);
+  if (!p) return { ok: false };
+  p.communityStatus = 'active';
+  p.approvedBy = me._id;
+  await wixData.update('MusicProfile', p, SUPPRESS);
+  await logAction(me._id, 'approve-member', memberId, p.applyNote || '');
   return { ok: true };
 });
-
-async function ensureProfile(me) {
-  const found = await getProfile(me._id);
-  if (found) return found;
-  return wixData.insert('MusicProfile', {
-    memberId: me._id, nickname: (me.profile && me.profile.nickname) || '',
-    role: 'member', communityStatus: 'none', profileDone: false
-  }, SUPPRESS);
-}
 
 async function findValidInvite(code) {
   if (!code) return null;

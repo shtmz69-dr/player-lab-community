@@ -1,35 +1,64 @@
 // backend/moderation.web.js
-// 管理者の対応:荒らし・規約違反のメンバーを退会させる、対応を記録する。
-// 使うコレクション:ModLog(action, targetId, detail, by)、Rooms、MusicProfile
+// 管理者の対応:メンバー一覧、退会処分、対応の記録。
 
 import { Permissions, webMethod } from 'wix-web-module';
-import { authentication, currentMember } from 'wix-members-backend';
-import { members } from 'wix-groups-backend';
+import { authentication, currentMember, members as siteMembers } from 'wix-members-backend';
+import { members as groupMembers } from 'wix-groups-backend';
 import wixData from 'wix-data';
-import { isAdmin, logAction } from 'backend/helpers';
+import { SUPPRESS, isAdmin, logAction } from 'backend/helpers';
 
-const SUPPRESS = { suppressAuth: true };
-
-// 退会させる:全ルーム(グループ)から外す → コミュニティの状態を「退会」に → 必要ならブロック → 記録
-// ブロックするとサイト全体(レッスンの購入なども)に入れなくなるので、荒らしなど悪質な場合だけ blockSite を true にする
-export const removeMember = webMethod(Permissions.SiteMember, async (targetId, targetEmail, reason, note, blockSite) => {
+async function requireAdmin() {
   const me = await currentMember.getMember();
   if (!(await isAdmin(me._id))) throw new Error('管理者だけが使えます');
+  return me;
+}
 
-  const rooms = await wixData.query('Rooms').limit(1000).find(SUPPRESS);
+// 参加中・承認待ち・退会のメンバー一覧
+export const listMembers = webMethod(Permissions.SiteMember, async () => {
+  await requireAdmin();
+  const res = await wixData.query('MusicProfile').ne('communityStatus', 'none').limit(1000).find(SUPPRESS);
+  return res.items.map((p) => ({
+    _id: p._id, memberId: p.memberId, nickname: p.nickname, role: p.role,
+    communityStatus: p.communityStatus, invitedBy: p.invitedBy || '', approvedBy: p.approvedBy || ''
+  }));
+});
+
+// 退会させる:全ルームから外す → 状態を「退会」に → 悪質ならWixでブロック → 記録
+// ブロックするとサイト全体(レッスンの購入なども)に入れなくなるので、blockSite は悪質な場合だけ true にする
+export const removeMember = webMethod(Permissions.SiteMember, async (targetId, reason, note, blockSite) => {
+  const me = await requireAdmin();
+
+  const rooms = await wixData.query('Rooms').hasSome('memberIds', [targetId]).limit(1000).find(SUPPRESS);
   for (const room of rooms.items) {
+    room.memberIds = (room.memberIds || []).filter((id) => id !== targetId);
+    await wixData.update('Rooms', room, SUPPRESS);
     try {
-      await members.removeGroupMembers({ groupId: room.groupId, memberIds: [targetId] }, SUPPRESS);
+      await groupMembers.removeGroupMembers({ groupId: room.groupId, memberIds: [targetId] }, SUPPRESS);
     } catch (e) {
-      // そのグループのメンバーでなければ失敗するので無視する
+      // すでにグループにいない場合は無視する
     }
   }
-  // メールアドレスは管理画面で選んだ会員のものを渡す
-  if (blockSite && targetEmail) await authentication.blockByEmail(targetEmail);
 
-  await wixData.query('MusicProfile').eq('memberId', targetId).find(SUPPRESS).then((res) => {
-    if (res.items[0]) return wixData.update('MusicProfile', Object.assign(res.items[0], { communityStatus: 'removed', removedReason: reason }), SUPPRESS);
-  });
-  await logAction(me._id, 'remove-member', targetId, reason + (note ? ' / ' + note : ''));
+  const prof = await wixData.query('MusicProfile').eq('memberId', targetId).find(SUPPRESS);
+  if (prof.items[0]) {
+    prof.items[0].communityStatus = 'removed';
+    prof.items[0].removedReason = reason;
+    await wixData.update('MusicProfile', prof.items[0], SUPPRESS);
+  }
+
+  if (blockSite) {
+    // TODO: getMember の fieldsets 指定は公式リファレンスで確認する
+    const m = await siteMembers.getMember(targetId, { fieldsets: ['FULL'] });
+    if (m && m.loginEmail) await authentication.blockByEmail(m.loginEmail);
+  }
+
+  await logAction(me._id, 'remove-member', targetId, reason + (note ? ' / ' + note : '') + (blockSite ? '(Wixでブロック)' : ''));
   return { ok: true };
+});
+
+// 対応の記録(新しい順)
+export const listModLog = webMethod(Permissions.SiteMember, async () => {
+  await requireAdmin();
+  const res = await wixData.query('ModLog').descending('_createdDate').limit(50).find(SUPPRESS);
+  return res.items.map((l) => ({ _id: l._id, action: l.action, targetId: l.targetId, detail: l.detail, date: l._createdDate }));
 });

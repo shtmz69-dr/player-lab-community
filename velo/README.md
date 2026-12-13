@@ -30,7 +30,7 @@ Wixエディタ左の「コード」パネルには、置き場所が3つあり�
 
 | 置き場所 | 何を書くか | このフォルダのファイル |
 | --- | --- | --- |
-| **ページコード**(各ページの下に出るコード欄) | 画面の動き:ボタンを押したら何をするか、表示の切り替え | `pages/join.js` |
+| **ページコード**(各ページの下に出るコード欄) | 画面の動き:ボタンを押したら何をするか、表示の切り替え | `pages/*.js` |
 | **バックエンド**(`backend/` フォルダ) | 参加・承認・グループ操作など、ブラウザに任せてはいけない処理 | `backend/*.js` |
 | **パブリック**(`public/` フォルダ) | 複数のページで使う画面用の共通部品 | (まだなし) |
 
@@ -41,36 +41,52 @@ Wixエディタ左の「コード」パネルには、置き場所が3つあり�
 
 ## ファイルごとの役割
 
+バックエンド(6ファイル):
+
 | ファイル | 役割 | ページから呼ぶ関数 |
 | --- | --- | --- |
-| `backend/invites.web.js` | 参加状態の確認、招待リンク、申し込み、管理者の承認 | `getMyCommunityStatus` `createInviteLink` `getInvite` `joinWithInvite` `applyToCommunity` `listPending` `approveApplicant` |
-| `backend/rooms.web.js` | プリセットからルーム(Wix Groups のグループ)を作る/消す | `createRoomFromPreset` `deleteRoom` |
-| `backend/rsvp.web.js` | パート別の出欠と、足りないパートの集計 | `answerRsvp` `getPartCounts` `removeRsvpsForEvent` |
-| `backend/moderation.web.js` | 退会処分(全グループから外す+状態を退会に+悪質ならブロック+記録) | `removeMember` |
-| `backend/helpers.js` | 管理者かどうかの判定、プロフィールの取得、対応の記録 | (ページからは呼ばない) |
+| `backend/helpers.js` | 共通の関数(管理者かどうか、プロフィールの取得、記録、ルームへの追加) | (ページからは呼ばない) |
 | `backend/presets.js` | 7つのプリセットの中身 | (ページからは呼ばない) |
-| `pages/join.js` | 招待リンクの着地ページ `/join?code=...` | — |
+| `backend/invites.web.js` | 参加状態、プロフィール、招待リンク、申し込み、承認 | `getMyCommunityStatus` `getMyProfile` `saveMyProfile` `createInviteLink` `getInvite` `joinWithInvite` `applyToCommunity` `listPending` `approveApplicant` |
+| `backend/rooms.web.js` | ルーム(Wix Groups のグループ)とイベントの作成・一覧・削除 | `listPresets` `createRoomFromPreset` `listMyRooms` `addRoomEvent` `deleteRoomEvent` `deleteRoom` `listAllRooms` |
+| `backend/rsvp.web.js` | イベントの詳細とパート別の出欠 | `getEventDetail` `answerRsvp` |
+| `backend/moderation.web.js` | メンバー一覧、退会処分、対応の記録 | `listMembers` `removeMember` `listModLog` |
+
+ページ(7ページ):
+
+| ページ | コード | 役割 |
+| --- | --- | --- |
+| `/community` | `pages/community.js` | ホーム(立ち上げた/進行中のプロジェクト) |
+| `/new-project` | `pages/new-project.js` | プロジェクトを始める |
+| `/event` | `pages/event.js` | イベントと出欠(`/event?id=...`) |
+| `/join` | `pages/join.js` | 招待リンクの着地(`/join?code=...`) |
+| `/apply` | `pages/apply.js` | 参加の申し込み(会場QRの行き先) |
+| `/welcome-setup` | `pages/welcome-setup.js` | 音楽プロフィールの初回設定・編集 |
+| `/community-admin` | `pages/community-admin.js` | 管理者の画面 |
+
+チャットは、Wix Groups のグループページ(`/group/...`)をそのまま使います。
 
 ## コレクション(CMS)
 
+`cms` フォルダのCSVを、それぞれのコレクションにインポートできます(各CSVの2行目はサンプルなので、インポート後に削除)。
 権限はすべて「管理者のみ」にし、読み書きはバックエンドから行います。
 
 | コレクション | 主な項目 |
 | --- | --- |
-| `Rooms` | groupId, preset, name, ownerId, memo, visibility |
-| `Invites` | code, roomId, groupId, createdBy, expires |
+| `Rooms` | name, preset, groupId, slug, ownerId, memberIds(タグ), memo, visibility |
+| `RoomEvents` | title, roomId, start(日時), place, deadline(日時), createdBy |
+| `Invites` | code, roomId, createdBy, expires(日時) |
 | `SessionRSVP` | eventId, roomId, memberId, answer(数値), part, comment |
-| `MusicProfile` | memberId, nickname, role(admin / drumlab / member), communityStatus, profileDone, main, sub, level, genres, invitedBy, approvedBy, applyNote, appliedAt, removedReason |
+| `MusicProfile` | memberId, nickname, role(admin / drumlab / member), communityStatus, profileDone(真偽値), main, sub, level, genres(タグ), artists(タグ), wantSongs(タグ), bio, invitedBy, approvedBy, applyNote, appliedAt(日時), removedReason |
 | `ModLog` | by, action, targetId, detail |
 
-最初の管理者は、`MusicProfile` に自分の行を手で1つ作り、`role` を `admin`、
-`communityStatus` を `active` にします。
+最初の管理者は、`MusicProfile.csv` の1行目の「ここに自分の会員ID」を自分の会員IDに書き換えてからインポートします。
 
 ## 確認・書き換えが必要なところ
 
 - `invites.web.js` の `isDrumLabStudent()`:My Drum Lab のデータ(コレクション名・項目名)に合わせて、Drum Lab.生を見分ける処理を書きます。
 - `groups.deleteGroup` の引数は、公式リファレンスで確かめてください。
-- `createInviteLink` と `removeRsvpsForEvent` に、権限チェックの TODO が残っています。
+- `moderation.web.js` の `getMember` の指定(ブロックするときのメールアドレスの取得)は、公式リファレンスで確かめてください。
 - 承認のお知らせメールは、Wixの自動メール(triggeredEmails)で送る想定で TODO にしています。
 
 参考:

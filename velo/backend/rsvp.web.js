@@ -1,38 +1,50 @@
 // backend/rsvp.web.js
-// パート別の出欠。Wix Events のイベントに対して、回答とパートを SessionRSVP に保存する。
-// 使うコレクション:SessionRSVP(eventId, roomId, memberId, answer, part, comment)
+// イベントの詳細と、パート別の出欠。
 
 import { Permissions, webMethod } from 'wix-web-module';
 import { currentMember } from 'wix-members-backend';
 import wixData from 'wix-data';
-import { PARTS } from 'backend/presets';
+import { PRESETS, PARTS } from 'backend/presets';
+import { SUPPRESS, isAdmin } from 'backend/helpers';
 
-const SUPPRESS = { suppressAuth: true };
-
-// 出欠に答える(同じ人がもう一度答えたら上書き)
-export const answerRsvp = webMethod(Permissions.SiteMember, async (eventId, roomId, answer, part, comment) => {
+// イベントページ用:イベントの中身・出欠の選択肢・パート別の人数・自分の回答
+export const getEventDetail = webMethod(Permissions.SiteMember, async (eventId) => {
   const me = await currentMember.getMember();
+  const ev = await wixData.get('RoomEvents', eventId, SUPPRESS);
+  if (!ev) return null;
+  const room = await wixData.get('Rooms', ev.roomId, SUPPRESS);
+  const isMember = room && (room.memberIds || []).indexOf(me._id) >= 0;
+  if (!isMember && !(room && room.visibility === 'PUBLIC') && !(await isAdmin(me._id))) return null;
+
+  const preset = PRESETS[room.preset] || PRESETS.free;
+  const answers = await wixData.query('SessionRSVP').eq('eventId', eventId).limit(1000).find(SUPPRESS);
+  const counts = {};
+  PARTS.forEach((p) => { counts[p] = 0; });
+  answers.items.forEach((a) => { if (a.answer === 0 && counts[a.part] !== undefined) counts[a.part]++; });
+  const mine = answers.items.find((a) => a.memberId === me._id) || null;
+
+  return {
+    _id: ev._id, title: ev.title, start: ev.start, place: ev.place, deadline: ev.deadline,
+    roomId: room._id, roomName: room.name, slug: room.slug, isMember,
+    canDelete: ev.createdBy === me._id || room.ownerId === me._id || (await isAdmin(me._id)),
+    options: preset.options, usesParts: preset.parts,
+    counts, missing: preset.parts ? PARTS.filter((p) => counts[p] === 0) : [],
+    answeredCount: answers.items.length,
+    myAnswer: mine ? mine.answer : null, myPart: mine ? mine.part : null
+  };
+});
+
+// 出欠に答える(もう一度答えたら上書き)
+export const answerRsvp = webMethod(Permissions.SiteMember, async (eventId, answer, part, comment) => {
+  const me = await currentMember.getMember();
+  const ev = await wixData.get('RoomEvents', eventId, SUPPRESS);
+  if (!ev) throw new Error('イベントが見つかりません');
+  const room = await wixData.get('Rooms', ev.roomId, SUPPRESS);
+  if (!room || (room.memberIds || []).indexOf(me._id) < 0) throw new Error('ルームのメンバーだけが回答できます');
+
   const found = await wixData.query('SessionRSVP').eq('eventId', eventId).eq('memberId', me._id).find(SUPPRESS);
-  const item = Object.assign(found.items[0] || {}, { eventId, roomId, memberId: me._id, answer, part, comment: comment || '' });
-  return wixData.save('SessionRSVP', item, SUPPRESS);
-});
-
-// パートごとの人数と、足りないパートを返す(カードの「Ba 0 募集中」に使う)
-export const getPartCounts = webMethod(Permissions.SiteMember, async (eventId) => {
-  const res = await wixData.query('SessionRSVP').eq('eventId', eventId).limit(1000).find(SUPPRESS);
-  const counts = {}; PARTS.forEach((p) => { counts[p] = 0; });
-  let watching = 0;
-  res.items.forEach((r) => {
-    if (r.answer === 0) counts[r.part] = (counts[r.part] || 0) + 1;
-    if (r.answer === 1) watching++;
+  const item = Object.assign(found.items[0] || {}, {
+    eventId, roomId: room._id, memberId: me._id, answer: Number(answer), part: part || '', comment: comment || ''
   });
-  return { counts, watching, missing: PARTS.filter((p) => counts[p] === 0) };
-});
-
-// イベントの削除:Wix Events 側の削除に合わせて、出欠も消す
-export const removeRsvpsForEvent = webMethod(Permissions.SiteMember, async (eventId) => {
-  // TODO: 呼んだ人がイベントの作成者・ルームの作成者・管理者のどれかかを確認する
-  const res = await wixData.query('SessionRSVP').eq('eventId', eventId).limit(1000).find(SUPPRESS);
-  if (res.items.length) await wixData.bulkRemove('SessionRSVP', res.items.map((i) => i._id), SUPPRESS);
-  return { removed: res.items.length };
+  return wixData.save('SessionRSVP', item, SUPPRESS);
 });

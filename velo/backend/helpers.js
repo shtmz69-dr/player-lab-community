@@ -1,22 +1,40 @@
 // backend/helpers.js
-// 複数のファイルで使う共通の関数(.web.js ではないので、フロントからは呼べない)
+// 複数のファイルで使う共通の関数(ページからは呼べない)
 
 import wixData from 'wix-data';
 
-const SUPPRESS = { suppressAuth: true };
-
-// 管理者かどうか。MusicProfile の role で判定する(Wixのサイト管理者とは別に管理できる)
-export async function isAdmin(memberId) {
-  const res = await wixData.query('MusicProfile').eq('memberId', memberId).find(SUPPRESS);
-  return !!(res.items[0] && res.items[0].role === 'admin' && res.items[0].communityStatus === 'active');
-}
-
-export async function logAction(by, action, targetId, detail) {
-  return wixData.insert('ModLog', { by, action, targetId: targetId || '', detail: detail || '' }, SUPPRESS);
-}
+export const SUPPRESS = { suppressAuth: true };
+export const DAY = 24 * 60 * 60 * 1000;
 
 // 会員のコミュニティ用プロフィール(なければ null)
 export async function getProfile(memberId) {
   const res = await wixData.query('MusicProfile').eq('memberId', memberId).find(SUPPRESS);
   return res.items[0] || null;
+}
+
+// 管理者かどうか(MusicProfile の role が admin で、参加中)
+export async function isAdmin(memberId) {
+  const p = await getProfile(memberId);
+  return !!(p && p.role === 'admin' && p.communityStatus === 'active');
+}
+
+// 参加中かどうか
+export async function isActive(memberId) {
+  const p = await getProfile(memberId);
+  return !!(p && p.communityStatus === 'active');
+}
+
+// 管理者の対応を記録する
+export async function logAction(by, action, targetId, detail) {
+  return wixData.insert('ModLog', { by, action, targetId: targetId || '', detail: detail || '' }, SUPPRESS);
+}
+
+// ルームにメンバーを足す(Rooms の memberIds と、Wix Groups の両方)
+export async function addRoomMember(room, memberId, groupsMembers) {
+  const ids = room.memberIds || [];
+  if (ids.indexOf(memberId) < 0) {
+    room.memberIds = ids.concat([memberId]);
+    await wixData.update('Rooms', room, SUPPRESS);
+  }
+  await groupsMembers.addGroupMembers({ groupId: room.groupId, memberIds: [memberId] }, SUPPRESS);
 }
