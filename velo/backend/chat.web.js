@@ -10,11 +10,19 @@ import { SUPPRESS, getProfile, isAdmin, logAction, isRoomMember } from 'backend/
 
 const MAX_TEXT = 2000;
 const MAX_IMAGE = 600000; // 画像(縮小後)のおおよその上限
+const CHUNK = 260000;      // PDF を分けて送るときの1回分(base64の文字数)
+const MAX_CHUNKS = 45;     // PDF は 8MB くらいまで
 
 // wix:image://v1/xxxx/name.jpg#... を、画面で表示できる https のURLにする
 function imageUrl(wixUrl) {
   const m = /^wix:image:\/\/v1\/([^/]+)\//.exec(wixUrl || '');
   return m ? 'https://static.wixstatic.com/media/' + m[1] : (wixUrl || '');
+}
+
+// PDF:wix:document://v1/ugd/xxxx.pdf/name.pdf を https のURLにする
+function documentUrl(wixUrl) {
+  const m = /^wix:document:\/\/v1\/(ugd\/[^/]+)/.exec(wixUrl || '');
+  return m ? 'https://static.wixstatic.com/' + m[1] : (wixUrl || '');
 }
 
 async function openRoom(roomId, me) {
@@ -67,13 +75,49 @@ export const listMessages = webMethod(Permissions.SiteMember, async (roomId, sin
       hidden: !!m.hidden,
       // 非表示のメッセージは、管理者にだけ中身を見せる
       text: m.hidden && !admin ? '' : (m.text || ''),
-      image: m.hidden && !admin ? '' : (m.image || '')
+      image: m.hidden && !admin ? '' : (m.image || ''),
+      file: m.hidden && !admin ? '' : (m.file || ''),
+      fileName: m.hidden && !admin ? '' : (m.fileName || ''),
+      fileSize: m.fileSize || 0
     }))
   };
 });
 
+// PDF を分けて受け取る(1回で送れる量に上限があるため)。最後に sendMessage で組み立てる
+export const uploadChunk = webMethod(Permissions.SiteMember, async (uploadId, index, data) => {
+  const me = await currentMember.getMember();
+  const p = await getProfile(me._id);
+  if (!p || p.communityStatus !== 'active') throw new Error('いまは送れません');
+  if (typeof data !== 'string' || data.length > CHUNK + 1000 || !/^[A-Za-z0-9+/=]*$/.test(data)) throw new Error('ファイルの形が正しくありません');
+  if (!(index >= 0 && index < MAX_CHUNKS)) throw new Error('ファイルが大きすぎます(8MBまで)');
+  if (index === 0) {
+    // 1時間以上前の、送りかけのまま残ったものを片付ける
+    const old = await wixData.query('UploadChunks').eq('memberId', me._id).lt('_createdDate', new Date(Date.now() - 3600e3)).limit(1000).find(SUPPRESS);
+    if (old.items.length) await wixData.bulkRemove('UploadChunks', old.items.map((i) => i._id), SUPPRESS);
+  }
+  await wixData.insert('UploadChunks', { uploadId: String(uploadId), idx: index, data, memberId: me._id }, SUPPRESS);
+  return { ok: true };
+});
+
+async function assemblePdf(me, file) {
+  const res = await wixData.query('UploadChunks').eq('uploadId', String(file.uploadId)).eq('memberId', me._id)
+    .ascending('idx').limit(1000).find(SUPPRESS);
+  const parts = res.items;
+  if (!parts.length || parts.length !== file.count) throw new Error('ファイルを受け取れませんでした。もう一度送ってください');
+  const buf = Buffer.from(parts.map((x) => x.data).join(''), 'base64');
+  await wixData.bulkRemove('UploadChunks', parts.map((x) => x._id), SUPPRESS);
+  if (buf.slice(0, 5).toString() !== '%PDF-') throw new Error('PDFファイルだけ送れます');
+  const name = String(file.name || 'file.pdf').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80);
+  const info = await mediaManager.upload(
+    '/player-lab-chat/files', buf, /\.pdf$/i.test(name) ? name : name + '.pdf',
+    { mediaOptions: { mimeType: 'application/pdf', mediaType: 'document' }, metadataOptions: { isPrivate: false, isVisitorUpload: false } }
+  );
+  return { url: documentUrl(info.fileUrl), name, size: buf.length };
+}
+
 // メッセージを送る。image は画面で縮小した画像(data:image/jpeg;base64,...)
-export const sendMessage = webMethod(Permissions.SiteMember, async (roomId, text, image) => {
+// file は PDF({ uploadId, count, name }。中身は uploadChunk で先に送っておく)
+export const sendMessage = webMethod(Permissions.SiteMember, async (roomId, text, image, file) => {
   const me = await currentMember.getMember();
   const room = await wixData.get('Rooms', roomId, SUPPRESS);
   if (!isRoomMember(room, me._id)) throw new Error('このルームのメンバーだけが送れます');
@@ -93,9 +137,15 @@ export const sendMessage = webMethod(Permissions.SiteMember, async (roomId, text
     );
     url = imageUrl(info.fileUrl);
   }
-  if (!text && !url) throw new Error('メッセージが空です');
+  let pdf = null;
+  if (file && file.uploadId) pdf = await assemblePdf(me, file);
+  if (!text && !url && !pdf) throw new Error('メッセージが空です');
 
-  const saved = await wixData.insert('RoomMessages', { roomId, memberId: me._id, text, image: url, hidden: false }, SUPPRESS);
+  const saved = await wixData.insert('RoomMessages', {
+    roomId, memberId: me._id, text, image: url,
+    file: pdf ? pdf.url : '', fileName: pdf ? pdf.name : '', fileSize: pdf ? pdf.size : 0,
+    hidden: false
+  }, SUPPRESS);
   return { _id: saved._id, date: saved._createdDate };
 });
 
@@ -108,6 +158,6 @@ export const hideMessage = webMethod(Permissions.SiteMember, async (messageId, h
   m.hidden = hide !== false;
   m.hiddenReason = m.hidden ? (reason || '') : '';
   await wixData.update('RoomMessages', m, SUPPRESS);
-  await logAction(me._id, m.hidden ? 'hide-message' : 'show-message', m.memberId, (m.text || '(画像)').slice(0, 40) + (reason ? ' 理由: ' + reason : ''));
+  await logAction(me._id, m.hidden ? 'hide-message' : 'show-message', m.memberId, (m.text || (m.fileName ? '(PDF) ' + m.fileName : '(画像)')).slice(0, 40) + (reason ? ' 理由: ' + reason : ''));
   return { ok: true };
 });

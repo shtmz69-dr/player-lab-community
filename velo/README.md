@@ -50,7 +50,8 @@ Wixエディタ左の「コード」パネルには、置き場所が3つあり�
 | `backend/invites.web.js` | 参加状態、プロフィール、招待リンク、申し込み、承認 | `getMyCommunityStatus` `getMyProfile` `saveMyProfile` `createInviteLink` `getInvite` `joinWithInvite` `applyToCommunity` `listPending` `approveApplicant` |
 | `backend/rooms.web.js` | ルーム(Wix Groups のグループ)とイベントの作成・一覧・削除 | `listPresets` `createRoomFromPreset` `listMyRooms` `addRoomEvent` `deleteRoomEvent` `deleteRoom` `listAllRooms` |
 | `backend/rsvp.web.js` | イベントの詳細とパート別の出欠 | `getEventDetail` `answerRsvp` |
-| `backend/chat.web.js` | ルームのチャット(読む・送る・管理者の非表示) | `listMessages` `sendMessage` `hideMessage` |
+| `backend/chat.web.js` | ルームのチャット(読む・送る・管理者の非表示) | `listMessages` `sendMessage` `uploadChunk` `hideMessage` |
+| `backend/people.web.js` | コミュニティのメンバー一覧、相手のプロフィール、ルームの参加者、ルームに直接誘う | `listCommunityMembers` `getMemberProfile` `listRoomMembers` `addMembersToRoom` |
 | `backend/moderation.web.js` | メンバー一覧、退会処分、対応の記録 | `listMembers` `removeMember` `listModLog` |
 
 ページ(Wixに作るのは1ページだけ):

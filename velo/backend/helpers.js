@@ -42,3 +42,17 @@ export async function addRoomMember(room, memberId) {
 export function isRoomMember(room, memberId) {
   return !!room && (room.memberIds || []).indexOf(memberId) >= 0;
 }
+
+// 参加中の人だけをルームに足す(直接誘うときと、ルームを作るときに使う)。足した人数を返す
+export async function addActiveMembers(room, memberIds) {
+  const ids = (memberIds || []).filter((id) => typeof id === 'string').slice(0, 200);
+  if (!ids.length) return 0;
+  const res = await wixData.query('MusicProfile').hasSome('memberId', ids).eq('communityStatus', 'active').limit(1000).find(SUPPRESS);
+  const current = room.memberIds || [];
+  const add = res.items.map((p) => p.memberId).filter((id) => current.indexOf(id) < 0);
+  if (add.length) {
+    room.memberIds = current.concat(add);
+    await wixData.update('Rooms', room, SUPPRESS);
+  }
+  return add.length;
+}

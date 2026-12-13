@@ -145,6 +145,7 @@
     var h = (location.hash || '#/home').slice(2).split('/');
     if (h[0] === 'new') return viewNew();
     if (h[0] === 'room' && h[1]) return viewRoom(h[1]);
+    if (h[0] === 'member' && h[1]) return viewMember(h[1]);
     if (h[0] === 'event' && h[1]) return viewEvent(h[1]);
     if (h[0] === 'add' && h[1]) return viewAddEvent(h[1]);
     if (h[0] === 'profile') return viewProfile(false);
@@ -291,12 +292,30 @@
     return bg;
   }
   function inviteModal(c) {
-    var m = modal('<h2>仲間に誘う</h2><p class="small">「' + esc(c.name) + '」の招待リンクです。LINEなどで送ってください。リンクから入った人は、確認なしで参加できます(7日間有効)。</p><div class="loading">リンクを作っています…</div><button class="btn" data-close>閉じる</button>');
+    var m = modal('<h2>仲間に誘う</h2><p class="small muted">「' + esc(c.name) + '」</p>' +
+      (c.isMain ? '' : '<section class="stack"><h3>コミュニティのメンバーから</h3><p class="small muted">選んだ人は、すぐにこのルームに入ります。</p>' +
+        '<div id="picker"></div><button class="btn btn-accent" id="addPicked">選んだ人を追加</button></section><hr>') +
+      '<section class="stack"><h3>' + (c.isMain ? '招待リンク' : 'コミュニティの外の人を招待') + '</h3>' +
+      '<p class="small">招待リンクを LINE などで送ってください。リンクから入った人は、確認なしで参加できます(7日間有効)。</p>' +
+      '<div class="loading">リンクを作っています…</div></section><button class="btn" data-close>閉じる</button>');
+    if (!c.isMain) {
+      call('listRoomMembers', c._id).then(function (list) {
+        var picked = memberPicker(m.querySelector('#picker'), list.map(function (p) { return p.memberId; }));
+        m.querySelector('#addPicked').onclick = function () {
+          var ids = picked(), btn = this;
+          if (!ids.length) { toast('誘う人を選んでください'); return; }
+          btn.disabled = true;
+          call('addMembersToRoom', c._id, ids).then(function (r) {
+            toast(r.added + '人を追加しました'); m.remove(); route();
+          }).catch(function (e) { toast(errMsg(e)); btn.disabled = false; });
+        };
+      }).catch(function (e) { m.querySelector('#picker').textContent = errMsg(e); });
+    }
     call('createInviteLink', c._id).then(function (r) {
       var url = link('/community?join=' + r.code);
       m.querySelector('.loading').outerHTML =
         (window.qrSvg ? '<div class="qr">' + window.qrSvg(url, '招待リンクのQRコード') + '</div>' : '') +
-        '<input type="text" readonly value="' + esc(url) + '" aria-label="招待リンク"><button class="btn btn-accent" id="copyLink">リンクをコピー</button>';
+        '<input type="text" readonly value="' + esc(url) + '" aria-label="招待リンク"><button class="btn" id="copyLink">リンクをコピー</button>';
       m.querySelector('#copyLink').onclick = function () { call('copy', url).then(function () { toast('コピーしました'); }); };
     }).catch(function (e) { m.querySelector('.loading').textContent = errMsg(e); });
   }
@@ -327,15 +346,17 @@
         '</div><div class="card stack"><h2>最初の予定(あとからでもOK)</h2>' + whenFields('n') +
         '<label class="field"><span>場所</span><input type="text" id="place" placeholder="例:Drum Lab. スタジオA"></label>' +
         '<small class="muted xsmall">出欠の締切は、予定の3日前に自動で設定されます。</small></div>' +
+        '<div class="card stack"><h2>誘う仲間(あとからでもOK)</h2><p class="small muted">コミュニティのメンバーを選ぶと、作ったときにそのままルームに入ります。外の人は、作ったあとに招待リンクで誘えます。</p><div id="picker"></div></div>' +
         '<button class="btn btn-accent btn-block" id="create">ルームを作る</button><p class="msg" id="msg"></p>', 'plus');
+      var picked = memberPicker($('#picker'), []);
       ['#presets', '#vis'].forEach(function (sel) {
         $$(sel + ' .chip').forEach(function (b) { b.onclick = function () { $$(sel + ' .chip').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); }; });
       });
       $('#create').onclick = function () {
         var btn = this; btn.disabled = true; $('#msg').className = 'msg ok'; $('#msg').textContent = '作成しています…';
-        call('createRoomFromPreset', $('#presets .on').dataset.v, $('#name').value.trim(), $('#vis .on').dataset.v, readWhen('n'), $('#place').value.trim())
+        call('createRoomFromPreset', $('#presets .on').dataset.v, $('#name').value.trim(), $('#vis .on').dataset.v, readWhen('n'), $('#place').value.trim(), picked())
           .then(function (r) {
-            frame('<div class="card"><span class="tag tag-good">作成しました</span><h2>ルームができました</h2><p class="small">次は「仲間に誘う」で招待リンクを送りましょう。</p>' +
+            frame('<div class="card"><span class="tag tag-good">作成しました</span><h2>ルームができました</h2><p class="small">' + (r.added ? r.added + '人の仲間がルームに入りました。' : '') + 'コミュニティの外の人は、ルームの「仲間に誘う」から招待リンクで誘えます。</p>' +
               '<div class="row"><button class="btn btn-dark" id="chat">チャットを開く</button><a class="btn" href="#/home">ホームへ</a></div></div>', 'plus');
             $('#chat').onclick = function () { go('#/room/' + r.roomId); };
           })
@@ -407,6 +428,80 @@
     }).catch(fail);
   }
 
+  /* ---------- メンバー:選ぶ・一覧・プロフィール ---------- */
+  function getMembers() {
+    if (S.members && Date.now() - S.members.at < 300000) return Promise.resolve(S.members.list);
+    return call('listCommunityMembers').then(function (list) { S.members = { at: Date.now(), list: list }; return list; });
+  }
+  function partLine(p) { return [p.main, p.sub].filter(Boolean).join('・') + (p.level ? ' ・ ' + p.level : ''); }
+
+  // コミュニティのメンバーから選ぶ部品。exclude の人は出さない。選んだ memberId の配列を返す関数を返す
+  function memberPicker(el, exclude) {
+    var chosen = {};
+    el.innerHTML = '<input type="text" class="pick-search" placeholder="名前やパートで探す" aria-label="メンバーを探す"><div class="pick-list"><div class="small muted">読み込み中…</div></div><p class="small muted pick-count"></p>';
+    var list = [];
+    function draw() {
+      var q = el.querySelector('.pick-search').value.trim().toLowerCase();
+      var shown = list.filter(function (p) { return !q || (p.nickname + ' ' + p.main + ' ' + p.sub).toLowerCase().indexOf(q) >= 0; });
+      el.querySelector('.pick-list').innerHTML = shown.length ? shown.slice(0, 60).map(function (p) {
+        return '<label class="pick-row"><input type="checkbox" value="' + esc(p.memberId) + '"' + (chosen[p.memberId] ? ' checked' : '') + '>' +
+          avatar(p) + '<span class="grow"><b>' + esc(p.nickname) + '</b><span class="xsmall muted"> ' + esc(partLine(p)) + '</span></span>' +
+          (p.role === 'drumlab' ? '<span class="tag tag-gray">Drum Lab.生</span>' : '') + '</label>';
+      }).join('') : '<div class="small muted">' + (list.length ? '見つかりません' : '誘えるメンバーがまだいません') + '</div>';
+      $$('input[type=checkbox]', el).forEach(function (c) { c.onchange = function () { if (c.checked) chosen[c.value] = 1; else delete chosen[c.value]; count(); }; });
+    }
+    function count() { var n = Object.keys(chosen).length; el.querySelector('.pick-count').textContent = n ? n + '人を選択中' : ''; }
+    el.querySelector('.pick-search').oninput = draw;
+    getMembers().then(function (all) { list = all.filter(function (p) { return (exclude || []).indexOf(p.memberId) < 0; }); draw(); })
+      .catch(function (e) { el.querySelector('.pick-list').innerHTML = '<div class="msg">' + esc(errMsg(e)) + '</div>'; });
+    return function () { return Object.keys(chosen); };
+  }
+
+  function membersModal(roomId) {
+    var m = modal('<h2>参加者</h2><div class="loading">読み込み中…</div><button class="btn" data-close>閉じる</button>');
+    call('listRoomMembers', roomId).then(function (list) {
+      m.querySelector('.loading').outerHTML = '<div>' + list.map(function (p) {
+        return '<button class="person-row" data-member="' + esc(p.memberId) + '">' + avatar(p) +
+          '<span class="grow"><b>' + esc(p.nickname) + '</b>' + (p.owner ? ' <span class="tag">立ち上げた人</span>' : '') +
+          '<span class="xsmall muted"> ' + esc(partLine(p)) + '</span></span><span class="muted">›</span></button>';
+      }).join('') + '</div>';
+      $$('[data-member]', m).forEach(function (b) { b.onclick = function () { m.remove(); go('#/member/' + b.dataset.member); }; });
+    }).catch(function (e) { m.querySelector('.loading').textContent = errMsg(e); });
+  }
+
+  function viewMember(memberId) {
+    loading();
+    call('getMemberProfile', memberId).then(function (p) {
+      if (!p) {
+        frame('<div class="card"><h2>このプロフィールは見られません</h2><p class="small muted">退会したか、まだ参加していない人です。</p><button class="btn" id="back">戻る</button></div>', 'home');
+        $('#back').onclick = function () { history.back(); };
+        return;
+      }
+      var roles = { admin: '管理者', drumlab: 'Drum Lab.生' };
+      frame('<button class="btn btn-sm" id="back" style="align-self:flex-start">← 戻る</button>' +
+        '<div class="card"><div class="row">' + avatar(p, 'avatar-lg') + '<div><h1>' + esc(p.nickname) + '</h1>' +
+        '<div class="small muted">' + esc(partLine(p)) + '</div>' + (roles[p.role] ? '<span class="tag">' + roles[p.role] + '</span>' : '') + '</div></div>' +
+        (p.bio ? '<p style="white-space:pre-wrap">' + esc(p.bio) + '</p>' : '') + '</div>' +
+        '<div class="card"><table class="ptable">' +
+        '<tr><th>メインパート</th><td>' + esc(p.main || '—') + '</td></tr>' +
+        '<tr><th>サブパート</th><td>' + esc(p.sub || '—') + '</td></tr>' +
+        '<tr><th>経験</th><td>' + esc(p.level || '—') + '</td></tr>' +
+        '<tr><th>好きなジャンル</th><td>' + (p.genres && p.genres.length ? '<div class="chips">' + p.genres.map(function (g) { return '<span class="tag tag-gray">' + esc(g) + '</span>'; }).join('') + '</div>' : '—') + '</td></tr>' +
+        '<tr><th>好きなアーティスト</th><td>' + esc(p.artists || '—') + '</td></tr>' +
+        '<tr><th>やってみたい曲</th><td>' + esc(p.wantSongs || '—') + '</td></tr></table></div>', 'home');
+      $('#back').onclick = function () { history.back(); };
+    }).catch(fail);
+  }
+
+  function fmtSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB'; }
+  function fileToBase64(file) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(String(r.result).split(',')[1] || ''); };
+      r.onerror = reject; r.readAsDataURL(file);
+    });
+  }
+
   /* ---------- ルームのチャット ---------- */
   function stopPolling() { if (S.poll) { clearInterval(S.poll); S.poll = null; } }
   function msgTime(d) {
@@ -427,7 +522,7 @@
 
       frame('<div class="card room-head">' +
         '<div class="row"><a class="btn btn-sm" href="#/home">← ホーム</a>' + (room.isMain ? '<span class="tag">全体ルーム</span>' : '') +
-        '<span class="tag tag-gray">' + esc(room.presetName) + '</span><span class="xsmall muted">' + room.memberCount + '人</span></div>' +
+        '<span class="tag tag-gray">' + esc(room.presetName) + '</span><button class="btn btn-sm" id="members">参加者 ' + room.memberCount + '人</button></div>' +
         '<h1>' + esc(room.name) + '</h1>' +
         (room.nextEventId ? '<p class="small">次の予定:' + esc(fmt(room.nextStart)) + (room.nextPlace ? ' ・ ' + esc(room.nextPlace) : '') + '</p>' : '') +
         '<div class="actions">' +
@@ -439,12 +534,13 @@
         '<div class="msgs" id="msgs" aria-live="polite"></div>' +
         (room.isMember
           ? '<div class="composer"><div id="preview" class="preview" hidden></div><div class="composer-row">' +
-            '<label class="btn btn-sm" title="画像を送る">画像<input type="file" id="pic" accept="image/*" hidden></label>' +
+            '<label class="btn btn-sm" title="画像かPDFを送る">添付<input type="file" id="pic" accept="image/*,application/pdf,.pdf" hidden></label>' +
             '<textarea id="text" rows="1" placeholder="メッセージ" aria-label="メッセージ"></textarea>' +
             '<button class="btn btn-accent" id="send">送信</button></div></div>'
           : '<div class="empty">管理者として見ています(メンバーではないので送信はできません)</div>'), 'home');
 
-      if ($('#invite')) $('#invite').onclick = function () { inviteModal({ _id: room._id, name: room.name }); };
+      if ($('#invite')) $('#invite').onclick = function () { inviteModal({ _id: room._id, name: room.name, isMain: room.isMain }); };
+      $('#members').onclick = function () { membersModal(room._id); };
       if ($('#memo')) $('#memo').onclick = function () { modal('<h2>メモ</h2><p class="small" style="white-space:pre-wrap">' + esc(room.memo) + '</p><button class="btn" data-close>閉じる</button>'); };
 
       var box = $('#msgs'), main = $('.main');
@@ -455,9 +551,10 @@
         var body;
         if (m.hidden && !C.admin) body = '<span class="muted small">(管理者が非表示にしました)</span>';
         else body = (m.text ? '<div>' + textHtml(m.text) + '</div>' : '') +
-          (m.image ? '<button class="msg-img" data-src="' + esc(m.image) + '"><img alt="送られた画像" src="' + esc(m.image) + '" loading="lazy"></button>' : '');
+          (m.image ? '<button class="msg-img" data-src="' + esc(m.image) + '"><img alt="送られた画像" src="' + esc(m.image) + '" loading="lazy"></button>' : '') +
+          (m.file ? '<a class="file-card" href="' + esc(m.file) + '" target="_blank" rel="noopener"><span class="file-ico">PDF</span><span><b>' + esc(m.fileName || 'ファイル.pdf') + '</b><span class="xsmall muted"> ' + fmtSize(m.fileSize || 0) + ' ・ 開く</span></span></a>' : '');
         var tools = C.admin ? ' <button class="link-btn" data-hide="' + esc(m._id) + '" data-on="' + (m.hidden ? '0' : '1') + '">' + (m.hidden ? '表示に戻す' : '非表示') + '</button>' : '';
-        return '<div class="cmsg' + (mine ? ' mine' : '') + '" data-id="' + esc(m._id) + '">' + (mine ? '' : avatar(p)) +
+        return '<div class="cmsg' + (mine ? ' mine' : '') + '" data-id="' + esc(m._id) + '">' + (mine ? '' : '<button class="av-btn" data-member="' + esc(m.memberId) + '" aria-label="' + esc(p.nickname || '') + 'のプロフィール">' + avatar(p) + '</button>') +
           '<div class="msg-col">' + (mine ? '' : '<div class="xsmall muted">' + esc(p.nickname || '') + '</div>') +
           '<div class="bubble' + (m.hidden ? ' is-hidden' : '') + '">' + (m.hidden && C.admin ? '<span class="tag tag-warn">非表示中</span> ' : '') + body + '</div>' +
           '<div class="xsmall muted">' + esc(msgTime(m.date)) + tools + '</div></div></div>';
@@ -480,6 +577,7 @@
         $$('.msg-img', box).forEach(function (b) {
           b.onclick = function () { modal('<img class="full-img" alt="送られた画像" src="' + esc(b.dataset.src) + '"><button class="btn" data-close>閉じる</button>'); };
         });
+        $$('[data-member]', box).forEach(function (b) { b.onclick = function () { go('#/member/' + b.dataset.member); }; });
         $$('[data-hide]', box).forEach(function (b) {
           if (b.dataset.bound) return; b.dataset.bound = 1;
           twoTap(b, b.dataset.on === '1' ? 'もう一度で非表示' : 'もう一度で戻す', function () {
@@ -504,24 +602,48 @@
       var ta = $('#text'), sendBtn = $('#send');
       ta.addEventListener('input', function () { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; });
       ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } });
+      function clearAttach() { C.pending = ''; C.pdf = null; var pv = $('#preview'); pv.hidden = true; pv.innerHTML = ''; }
+      function showAttach(html) {
+        var pv = $('#preview'); pv.hidden = false;
+        pv.innerHTML = html + '<button class="link-btn" id="unpic">取り消す</button>';
+        $('#unpic').onclick = clearAttach;
+      }
       $('#pic').onchange = function () {
         var f = this.files[0]; this.value = ''; if (!f) return;
+        if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+          if (f.size > 8 * 1048576) { toast('PDFは8MBまでです'); return; }
+          clearAttach(); C.pdf = f;
+          showAttach('<span class="file-card"><span class="file-ico">PDF</span><span><b>' + esc(f.name) + '</b><span class="xsmall muted"> ' + fmtSize(f.size) + '</span></span></span>');
+          return;
+        }
         shrinkForChat(f).then(function (url) {
-          C.pending = url;
-          var pv = $('#preview'); pv.hidden = false;
-          pv.innerHTML = '<img alt="送る画像" src="' + url + '"><button class="link-btn" id="unpic">取り消す</button>';
-          $('#unpic').onclick = function () { C.pending = ''; pv.hidden = true; pv.innerHTML = ''; };
+          clearAttach(); C.pending = url;
+          showAttach('<img alt="送る画像" src="' + url + '">');
         }).catch(function () { toast('この画像は読み込めませんでした'); });
       };
       sendBtn.onclick = send;
+      function uploadPdf(file) {
+        return fileToBase64(file).then(function (b64) {
+          var CH = 260000, n = Math.ceil(b64.length / CH), id = 'u' + Date.now() + Math.random().toString(36).slice(2, 8), i = 0;
+          function next() {
+            if (i >= n) return { uploadId: id, count: n, name: file.name };
+            sendBtn.textContent = '送信中 ' + Math.round(i / n * 100) + '%';
+            return call('uploadChunk', id, i, b64.slice(i * CH, (i + 1) * CH)).then(function () { i++; return next(); });
+          }
+          return next();
+        });
+      }
       function send() {
         var text = ta.value.trim();
-        if (!text && !C.pending) return;
+        if (!text && !C.pending && !C.pdf) return;
         sendBtn.disabled = true;
-        call('sendMessage', roomId, text, C.pending || '').then(function () {
-          ta.value = ''; ta.style.height = 'auto'; C.pending = ''; $('#preview').hidden = true; $('#preview').innerHTML = '';
+        (C.pdf ? uploadPdf(C.pdf) : Promise.resolve(null)).then(function (file) {
+          sendBtn.textContent = '送信中…';
+          return call('sendMessage', roomId, text, C.pending || '', file);
+        }).then(function () {
+          ta.value = ''; ta.style.height = 'auto'; clearAttach();
           return poll();
-        }).catch(function (e) { toast(errMsg(e)); }).then(function () { sendBtn.disabled = false; ta.focus(); });
+        }).catch(function (e) { toast(errMsg(e)); }).then(function () { sendBtn.disabled = false; sendBtn.textContent = '送信'; ta.focus(); });
       }
     }).catch(fail);
   }

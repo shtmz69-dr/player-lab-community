@@ -6,15 +6,15 @@ import { Permissions, webMethod } from 'wix-web-module';
 import { currentMember } from 'wix-members-backend';
 import wixData from 'wix-data';
 import { PRESETS, PARTS } from 'backend/presets';
-import { SUPPRESS, DAY, getProfile, isAdmin, isActive, logAction, addRoomMember, isRoomMember } from 'backend/helpers';
+import { SUPPRESS, DAY, getProfile, isAdmin, isActive, logAction, addRoomMember, isRoomMember, addActiveMembers } from 'backend/helpers';
 
 // プリセット一覧(「プロジェクトを始める」の選択肢)
 export const listPresets = webMethod(Permissions.SiteMember, async () => {
   return Object.keys(PRESETS).map((id) => ({ value: id, label: PRESETS[id].name }));
 });
 
-// プロジェクトを始める:プリセット・名前・公開範囲・最初の日時と場所
-export const createRoomFromPreset = webMethod(Permissions.SiteMember, async (presetId, name, visibility, start, place) => {
+// プロジェクトを始める:プリセット・名前・公開範囲・最初の日時と場所・最初に誘う仲間
+export const createRoomFromPreset = webMethod(Permissions.SiteMember, async (presetId, name, visibility, start, place, inviteIds) => {
   const me = await currentMember.getMember();
   if (!(await isActive(me._id))) throw new Error('コミュニティに参加している人だけが作れます');
   const preset = PRESETS[presetId] || PRESETS.free;
@@ -34,7 +34,8 @@ export const createRoomFromPreset = webMethod(Permissions.SiteMember, async (pre
       deadline: new Date(new Date(start).getTime() - 3 * DAY), createdBy: me._id
     }, SUPPRESS);
   }
-  return { roomId: room._id };
+  const added = await addActiveMembers(room, inviteIds);
+  return { roomId: room._id, added };
 });
 
 // ホーム画面:全体ルーム、自分が立ち上げたプロジェクト、進行中のプロジェクト、参加できる公開プロジェクト
@@ -75,7 +76,7 @@ export const listMyRooms = webMethod(Permissions.SiteMember, async () => {
       const who = lm.memberId === me._id ? null : await getProfile(lm.memberId);
       lastMessage = {
         name: lm.memberId === me._id ? 'あなた' : (who && who.nickname) || '',
-        text: lm.text ? lm.text.slice(0, 40) : (lm.image ? '(画像)' : ''),
+        text: lm.text ? lm.text.slice(0, 40) : (lm.image ? '(画像)' : (lm.file ? '(PDF)' : '')),
         date: lm._createdDate
       };
     }

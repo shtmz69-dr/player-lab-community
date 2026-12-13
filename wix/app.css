@@ -68,6 +68,18 @@ h3 { font-size: 16px; line-height: 1.4; }
 .last-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
 
+/* メンバーを選ぶ・参加者・プロフィール */
+.pick-list { max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.pick-row, .person-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid #EEEEEB; cursor: pointer; width: 100%; background: #fff; border-left: 0; border-right: 0; border-top: 0; text-align: left; font: inherit; color: inherit; }
+.pick-row:last-child, .person-row:last-child { border-bottom: 0; }
+.pick-row input { width: 18px; height: 18px; margin: 0; flex: none; }
+.pick-row .grow, .person-row .grow { flex: 1; min-width: 0; }
+.ptable { width: 100%; border-collapse: collapse; }
+.ptable th { text-align: left; font-size: 13px; color: var(--muted); font-weight: 700; width: 9em; padding: 8px 8px 8px 0; vertical-align: top; }
+.ptable td { padding: 8px 0; border-bottom: 1px solid #EEEEEB; }
+.modal hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
+.av-btn { border: 0; padding: 0; background: none; cursor: pointer; border-radius: 50%; flex: none; }
+
 /* チャット */
 .room-head { gap: 6px; }
 .room-head .actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -81,6 +93,9 @@ h3 { font-size: 16px; line-height: 1.4; }
 .bubble.is-hidden { opacity: .7; border-style: dashed; }
 .msg-img { display: block; border: 0; padding: 0; margin-top: 4px; background: none; cursor: zoom-in; }
 .msg-img img { display: block; max-width: min(260px, 60vw); max-height: 260px; border-radius: 10px; }
+.file-card { display: flex; align-items: center; gap: 10px; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); text-decoration: none; max-width: 280px; }
+.file-card b { overflow-wrap: anywhere; }
+.file-ico { flex: none; width: 36px; height: 44px; border-radius: 6px; background: #B91C1C; color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .full-img { max-width: 100%; border-radius: 10px; }
 .link-btn { border: 0; background: none; color: var(--accent-dark); font-size: 12px; cursor: pointer; padding: 2px 4px; text-decoration: underline; }
 .composer { position: sticky; bottom: 0; margin: 0 -16px -40px; padding: 10px 16px 14px; background: var(--ground); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }

@@ -1,2 +1,2 @@
-roomId,memberId,text,image,hidden,hiddenReason
-sample-room-id,sample-member-id,サンプル(インポート後に削除),,false,
+roomId,memberId,text,image,hidden,hiddenReason,file,fileName,fileSize
+sample-room-id,sample-member-id,サンプル(インポート後に削除),,false,,,,0

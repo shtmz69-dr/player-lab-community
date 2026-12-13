@@ -13,7 +13,8 @@ import {
   listPresets, createRoomFromPreset, listMyRooms, joinPublicRoom, getRoom,
   addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom
 } from 'backend/rooms.web';
-import { listMessages, sendMessage, hideMessage } from 'backend/chat.web';
+import { listMessages, sendMessage, uploadChunk, hideMessage } from 'backend/chat.web';
+import { listCommunityMembers, getMemberProfile, listRoomMembers, addMembersToRoom } from 'backend/people.web';
 import { getEventDetail, answerRsvp } from 'backend/rsvp.web';
 import { listMembers, removeMember, listModLog } from 'backend/moderation.web';
 
@@ -23,7 +24,8 @@ const BACKEND = {
   joinWithInvite, applyToCommunity, listPending, approveApplicant,
   listPresets, createRoomFromPreset, listMyRooms, joinPublicRoom, getRoom,
   addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom,
-  listMessages, sendMessage, hideMessage,
+  listMessages, sendMessage, uploadChunk, hideMessage,
+  listCommunityMembers, getMemberProfile, listRoomMembers, addMembersToRoom,
   getEventDetail, answerRsvp,
   listMembers, removeMember, listModLog
 };
