@@ -231,6 +231,14 @@
       var me = S.me;
       frame('<div class="row" style="justify-content:space-between"><h1>こんにちは、' + esc(me.nickname || '') + 'さん</h1>' +
         '<a class="btn btn-accent" href="#/new">＋ 新しく立ち上げる</a></div>' +
+        (r.invites && r.invites.length ? '<div class="sec-head"><h2>届いている招待</h2><span class="small muted">' + r.invites.length + '件</span></div>' +
+          r.invites.map(function (v) {
+            return '<article class="card invite-card"><div class="row"><span class="tag">招待</span><span class="tag tag-gray">' + esc(v.presetName) + '</span><span class="xsmall muted">' + v.memberCount + '人</span></div>' +
+              '<h3>' + esc(v.name) + '</h3>' +
+              '<p class="small">' + (v.invitedBy ? esc(v.invitedBy) + 'さんから誘われています。' : '誘われています。') + '参加しますか?</p>' +
+              (v.nextStart ? '<p class="small muted">次の予定:' + esc(fmt(v.nextStart)) + (v.nextPlace ? ' ・ ' + esc(v.nextPlace) : '') + '</p>' : '') +
+              '<div class="actions"><button class="btn btn-sm btn-accent" data-accept="' + esc(v._id) + '">参加する</button><button class="btn btn-sm" data-decline="' + esc(v._id) + '">今回は見送る</button></div></article>';
+          }).join('') : '') +
         (r.main ? '<div class="sec-head"><h2>全体ルーム</h2><span class="small muted">コミュニティの全員が入っています</span></div>' + card(r.main) : '') +
         '<div class="sec-head"><h2>自分が立ち上げたプロジェクト</h2><span class="small muted">' + r.owned.length + '件</span></div>' +
         (r.owned.length ? r.owned.map(card).join('') : '<div class="empty">まだありません。「＋ 新しく立ち上げる」から始められます。</div>') +
@@ -241,6 +249,12 @@
             return '<div class="list-row"><div class="grow"><b>' + esc(o.name) + '</b> <span class="tag tag-gray">' + esc(o.presetName) + '</span> <span class="xsmall muted">' + o.memberCount + '人</span></div>' +
               '<button class="btn btn-sm btn-accent" data-join="' + esc(o._id) + '">参加する</button></div>';
           }).join('') + '</div>' : ''), 'home');
+      $$('[data-accept]').forEach(function (b) {
+        b.onclick = function () { b.disabled = true; call('respondToInvite', b.dataset.accept, true).then(function (x) { if (!x.ok) { toast(x.reason); return viewHome(); } toast('参加しました'); go('#/room/' + x.roomId); }).catch(function (e) { toast(errMsg(e)); b.disabled = false; }); };
+      });
+      $$('[data-decline]').forEach(function (b) {
+        twoTap(b, 'もう一度押すと見送り', function () { call('respondToInvite', b.dataset.decline, false).then(function () { toast('見送りました'); viewHome(); }).catch(function (e) { toast(errMsg(e)); b.disabled = false; }); });
+      });
       $$('[data-join]').forEach(function (b) {
         b.onclick = function () { b.disabled = true; call('joinPublicRoom', b.dataset.join).then(function (x) { toast('参加しました'); go('#/room/' + x.roomId); }).catch(function (e) { toast(errMsg(e)); b.disabled = false; }); };
       });
@@ -293,8 +307,8 @@
   }
   function inviteModal(c) {
     var m = modal('<h2>仲間に誘う</h2><p class="small muted">「' + esc(c.name) + '」</p>' +
-      (c.isMain ? '' : '<section class="stack"><h3>コミュニティのメンバーから</h3><p class="small muted">選んだ人は、すぐにこのルームに入ります。</p>' +
-        '<div id="picker"></div><button class="btn btn-accent" id="addPicked">選んだ人を追加</button></section><hr>') +
+      (c.isMain ? '' : '<section class="stack"><h3>コミュニティのメンバーから</h3><p class="small muted">選んだ人のホームに招待が届きます。本人が「参加する」を押すと、このルームに入ります。</p>' +
+        '<div id="picker"></div><button class="btn btn-accent" id="addPicked">選んだ人に招待を送る</button></section><hr>') +
       '<section class="stack"><h3>' + (c.isMain ? '招待リンク' : 'コミュニティの外の人を招待') + '</h3>' +
       '<p class="small">招待リンクを LINE などで送ってください。リンクから入った人は、確認なしで参加できます(7日間有効)。</p>' +
       '<div class="loading">リンクを作っています…</div></section><button class="btn" data-close>閉じる</button>');
@@ -305,8 +319,8 @@
           var ids = picked(), btn = this;
           if (!ids.length) { toast('誘う人を選んでください'); return; }
           btn.disabled = true;
-          call('addMembersToRoom', c._id, ids).then(function (r) {
-            toast(r.added + '人を追加しました'); m.remove(); route();
+          call('inviteMembersToRoom', c._id, ids).then(function (r) {
+            toast(r.invited + '人に招待を送りました'); m.remove(); route();
           }).catch(function (e) { toast(errMsg(e)); btn.disabled = false; });
         };
       }).catch(function (e) { m.querySelector('#picker').textContent = errMsg(e); });
@@ -346,7 +360,7 @@
         '</div><div class="card stack"><h2>最初の予定(あとからでもOK)</h2>' + whenFields('n') +
         '<label class="field"><span>場所</span><input type="text" id="place" placeholder="例:Drum Lab. スタジオA"></label>' +
         '<small class="muted xsmall">出欠の締切は、予定の3日前に自動で設定されます。</small></div>' +
-        '<div class="card stack"><h2>誘う仲間(あとからでもOK)</h2><p class="small muted">コミュニティのメンバーを選ぶと、作ったときにそのままルームに入ります。外の人は、作ったあとに招待リンクで誘えます。</p><div id="picker"></div></div>' +
+        '<div class="card stack"><h2>誘う仲間(あとからでもOK)</h2><p class="small muted">選んだ人のホームに招待が届き、本人が「参加する」を押すとルームに入ります。コミュニティの外の人は、作ったあとに招待リンクで誘えます。</p><div id="picker"></div></div>' +
         '<button class="btn btn-accent btn-block" id="create">ルームを作る</button><p class="msg" id="msg"></p>', 'plus');
       var picked = memberPicker($('#picker'), []);
       ['#presets', '#vis'].forEach(function (sel) {
@@ -356,7 +370,7 @@
         var btn = this; btn.disabled = true; $('#msg').className = 'msg ok'; $('#msg').textContent = '作成しています…';
         call('createRoomFromPreset', $('#presets .on').dataset.v, $('#name').value.trim(), $('#vis .on').dataset.v, readWhen('n'), $('#place').value.trim(), picked())
           .then(function (r) {
-            frame('<div class="card"><span class="tag tag-good">作成しました</span><h2>ルームができました</h2><p class="small">' + (r.added ? r.added + '人の仲間がルームに入りました。' : '') + 'コミュニティの外の人は、ルームの「仲間に誘う」から招待リンクで誘えます。</p>' +
+            frame('<div class="card"><span class="tag tag-good">作成しました</span><h2>ルームができました</h2><p class="small">' + (r.invited ? r.invited + '人に招待を送りました。参加してくれると、ルームに入ります。' : '') + 'コミュニティの外の人は、ルームの「仲間に誘う」から招待リンクで誘えます。</p>' +
               '<div class="row"><button class="btn btn-dark" id="chat">チャットを開く</button><a class="btn" href="#/home">ホームへ</a></div></div>', 'plus');
             $('#chat').onclick = function () { go('#/room/' + r.roomId); };
           })
@@ -462,7 +476,7 @@
     call('listRoomMembers', roomId).then(function (list) {
       m.querySelector('.loading').outerHTML = '<div>' + list.map(function (p) {
         return '<button class="person-row" data-member="' + esc(p.memberId) + '">' + avatar(p) +
-          '<span class="grow"><b>' + esc(p.nickname) + '</b>' + (p.owner ? ' <span class="tag">立ち上げた人</span>' : '') +
+          '<span class="grow"><b>' + esc(p.nickname) + '</b>' + (p.owner ? ' <span class="tag">立ち上げた人</span>' : '') + (p.invited ? ' <span class="tag tag-warn">招待中</span>' : '') +
           '<span class="xsmall muted"> ' + esc(partLine(p)) + '</span></span><span class="muted">›</span></button>';
       }).join('') + '</div>';
       $$('[data-member]', m).forEach(function (b) { b.onclick = function () { m.remove(); go('#/member/' + b.dataset.member); }; });

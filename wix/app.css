@@ -65,6 +65,8 @@ h3 { font-size: 16px; line-height: 1.4; }
 .pcard .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .pcard .next { font-size: 14px; }
 .pcard.main-room { border-color: #F5C4A8; box-shadow: inset 4px 0 0 var(--accent); }
+.invite-card { border-color: #F5C4A8; background: #FFFBF8; }
+.invite-card .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .last-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
 

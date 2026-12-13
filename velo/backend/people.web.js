@@ -4,7 +4,7 @@
 import { Permissions, webMethod } from 'wix-web-module';
 import { currentMember } from 'wix-members-backend';
 import wixData from 'wix-data';
-import { SUPPRESS, getProfile, isAdmin, isActive, isRoomMember, addActiveMembers } from 'backend/helpers';
+import { SUPPRESS, getProfile, isAdmin, isActive, isRoomMember, inviteActiveMembers } from 'backend/helpers';
 
 async function requireActive() {
   const me = await currentMember.getMember();
@@ -36,24 +36,30 @@ export const getMemberProfile = webMethod(Permissions.SiteMember, async (memberI
   });
 });
 
-// ルームの参加者一覧
+// ルームの参加者一覧(招待中で、まだ答えていない人も invited: true で入る)
 export const listRoomMembers = webMethod(Permissions.SiteMember, async (roomId) => {
   const me = await currentMember.getMember();
   const room = await wixData.get('Rooms', roomId, SUPPRESS);
   if (!room) return [];
   if (!isRoomMember(room, me._id) && !(await isAdmin(me._id))) throw new Error('このルームのメンバーだけが見られます');
-  const res = await wixData.query('MusicProfile').hasSome('memberId', room.memberIds || []).limit(1000).find(SUPPRESS);
+  const members = room.memberIds || [];
+  const invited = room.invitedIds || [];
+  const res = await wixData.query('MusicProfile').hasSome('memberId', members.concat(invited)).limit(1000).find(SUPPRESS);
+  const rank = (x) => (x.owner ? 0 : x.invited ? 2 : 1);
   return res.items
     .filter((p) => p.communityStatus === 'active')
-    .map((p) => Object.assign(card(p, true), { owner: p.memberId === room.ownerId }))
-    .sort((a, b) => (b.owner ? 1 : 0) - (a.owner ? 1 : 0));
+    .map((p) => Object.assign(card(p, true), {
+      owner: p.memberId === room.ownerId,
+      invited: members.indexOf(p.memberId) < 0 && invited.indexOf(p.memberId) >= 0
+    }))
+    .sort((a, b) => rank(a) - rank(b));
 });
 
-// コミュニティのメンバーを、ルームに直接入れる(招待リンクなし)
-export const addMembersToRoom = webMethod(Permissions.SiteMember, async (roomId, memberIds) => {
+// コミュニティのメンバーをルームに招待する(本人が「参加する」を押すと入る)
+export const inviteMembersToRoom = webMethod(Permissions.SiteMember, async (roomId, memberIds) => {
   const me = await requireActive();
   const room = await wixData.get('Rooms', roomId, SUPPRESS);
   if (!isRoomMember(room, me._id)) throw new Error('このルームのメンバーだけが誘えます');
-  const added = await addActiveMembers(room, memberIds);
-  return { ok: true, added };
+  const invited = await inviteActiveMembers(room, memberIds, me._id);
+  return { ok: true, invited };
 });

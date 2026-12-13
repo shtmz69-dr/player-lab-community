@@ -74,6 +74,7 @@
   }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* 大きいPDFは保存しきれないことがある */ } }
   var chunks = {};
+  function invite(r, ids) { var n = 0; r.invitedIds = r.invitedIds || []; r.invitedBy = r.invitedBy || {}; (ids || []).forEach(function (x) { var p = prof(x); if (p && p.communityStatus === 'active' && r.memberIds.indexOf(x) < 0 && r.invitedIds.indexOf(x) < 0) { r.invitedIds.push(x); r.invitedBy[x] = me(); n++; } }); return n; }
   function card(p) { return { memberId: p.memberId, nickname: p.nickname || '(名前なし)', main: p.main || '', sub: p.sub || '', level: p.level || '', role: p.role, photo: '' }; }
   var whoSel = document.getElementById('who');
   whoSel.value = db.who || '';
@@ -115,8 +116,7 @@
       var r = { _id: id(), name: name || PRESETS[pid].name, preset: pid, ownerId: me(), memberIds: [me()], visibility: vis };
       db.rooms.push(r);
       if (start) db.events.push({ _id: id(), roomId: r._id, title: r.name, start: new Date(start).getTime(), place: place, deadline: new Date(start).getTime() - 3 * DAY, createdBy: me() });
-      var added = 0; (inviteIds || []).forEach(function (x) { var p = prof(x); if (p && p.communityStatus === 'active' && r.memberIds.indexOf(x) < 0) { r.memberIds.push(x); added++; } });
-      return { roomId: r._id, added: added };
+      return { roomId: r._id, invited: invite(r, inviteIds) };
     },
     listMyRooms: function () {
       var cards = db.rooms.filter(function (r) { return r.memberIds.indexOf(me()) >= 0; }).map(function (r) {
@@ -138,7 +138,8 @@
       });
       var main = cards.find(function (c) { return c.isMain; }) || null; cards = cards.filter(function (c) { return !c.isMain; });
       var open = db.rooms.filter(function (r) { return r.visibility === 'PUBLIC' && r.memberIds.indexOf(me()) < 0 && !r.isMain; }).map(function (r) { return { _id: r._id, name: r.name, presetName: PRESETS[r.preset].name, memberCount: r.memberIds.length }; });
-      return { main: main, owned: cards.filter(function (c) { return c.owned; }), joined: cards.filter(function (c) { return !c.owned; }), open: open };
+      var invites = db.rooms.filter(function (r) { return (r.invitedIds || []).indexOf(me()) >= 0 && r.memberIds.indexOf(me()) < 0; }).map(function (r) { var by = prof((r.invitedBy || {})[me()]); return { _id: r._id, name: r.name, presetName: PRESETS[r.preset].name, memberCount: r.memberIds.length, invitedBy: by ? by.nickname : '' }; });
+      return { main: main, owned: cards.filter(function (c) { return c.owned; }), joined: cards.filter(function (c) { return !c.owned; }), open: open, invites: invites };
     },
     joinPublicRoom: function (rid) { var r = room(rid); if (r.memberIds.indexOf(me()) < 0) r.memberIds.push(me()); return { ok: true, roomId: rid }; },
     getRoom: function (rid) {
@@ -172,8 +173,13 @@
     },
     listCommunityMembers: function () { return db.profiles.filter(function (p) { return p.communityStatus === 'active' && p.profileDone && p.memberId !== me(); }).map(card); },
     getMemberProfile: function (mid) { var p = prof(mid); if (!p || p.communityStatus !== 'active') return null; return Object.assign(card(p), { photo: p.photo || '', genres: p.genres || [], artists: p.artists || '', wantSongs: p.wantSongs || '', bio: p.bio || '' }); },
-    listRoomMembers: function (rid) { var r = room(rid); return r.memberIds.map(prof).filter(function (p) { return p && p.communityStatus === 'active'; }).map(function (p) { return Object.assign(card(p), { photo: p.photo || '', owner: p.memberId === r.ownerId }); }); },
-    addMembersToRoom: function (rid, ids) { var r = room(rid), added = 0; ids.forEach(function (x) { var p = prof(x); if (p && p.communityStatus === 'active' && r.memberIds.indexOf(x) < 0) { r.memberIds.push(x); added++; } }); return { ok: true, added: added }; },
+    listRoomMembers: function (rid) { var r = room(rid); return r.memberIds.concat(r.invitedIds || []).map(prof).filter(function (p) { return p && p.communityStatus === 'active'; }).map(function (p) { return Object.assign(card(p), { photo: p.photo || '', owner: p.memberId === r.ownerId, invited: r.memberIds.indexOf(p.memberId) < 0 }); }); },
+    inviteMembersToRoom: function (rid, ids) { return { ok: true, invited: invite(room(rid), ids) }; },
+    respondToInvite: function (rid, accept) {
+      var r = room(rid); if (!r || (r.invitedIds || []).indexOf(me()) < 0) return { ok: false, reason: 'この招待はもうありません' };
+      r.invitedIds = r.invitedIds.filter(function (x) { return x !== me(); }); if (accept && r.memberIds.indexOf(me()) < 0) r.memberIds.push(me());
+      return { ok: true, roomId: rid, joined: !!accept };
+    },
     hideMessage: function (mid, hide) { if (!admin(me())) throw new Error('管理者だけが使えます'); var m = db.messages.find(function (x) { return x._id === mid; }); m.hidden = hide !== false; log(m.hidden ? 'hide-message' : 'show-message', m.memberId, m.text || '(画像)'); return { ok: true }; },
     addRoomEvent: function (rid, title, start, place, days) { var r = room(rid); var e = { _id: id(), roomId: rid, title: title || r.name, start: new Date(start).getTime(), place: place, deadline: new Date(start).getTime() - (days || 3) * DAY, createdBy: me() }; db.events.push(e); return e; },
     deleteRoomEvent: function (eid) { db.events = db.events.filter(function (e) { return e._id !== eid; }); return { ok: true }; },

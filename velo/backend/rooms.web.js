@@ -6,7 +6,7 @@ import { Permissions, webMethod } from 'wix-web-module';
 import { currentMember } from 'wix-members-backend';
 import wixData from 'wix-data';
 import { PRESETS, PARTS } from 'backend/presets';
-import { SUPPRESS, DAY, getProfile, isAdmin, isActive, logAction, addRoomMember, isRoomMember, addActiveMembers } from 'backend/helpers';
+import { SUPPRESS, DAY, getProfile, isAdmin, isActive, logAction, addRoomMember, removeInvite, isRoomMember, inviteActiveMembers } from 'backend/helpers';
 
 // プリセット一覧(「プロジェクトを始める」の選択肢)
 export const listPresets = webMethod(Permissions.SiteMember, async () => {
@@ -34,8 +34,8 @@ export const createRoomFromPreset = webMethod(Permissions.SiteMember, async (pre
       deadline: new Date(new Date(start).getTime() - 3 * DAY), createdBy: me._id
     }, SUPPRESS);
   }
-  const added = await addActiveMembers(room, inviteIds);
-  return { roomId: room._id, added };
+  const invited = await inviteActiveMembers(room, inviteIds, me._id);
+  return { roomId: room._id, invited };
 });
 
 // ホーム画面:全体ルーム、自分が立ち上げたプロジェクト、進行中のプロジェクト、参加できる公開プロジェクト
@@ -111,9 +111,37 @@ export const listMyRooms = webMethod(Permissions.SiteMember, async () => {
     }));
   }
 
+  // 自分に届いている招待
+  const inv = await wixData.query('Rooms').hasSome('invitedIds', [me._id]).limit(50).find(SUPPRESS);
+  const invites = [];
+  for (const r of inv.items) {
+    if (isRoomMember(r, me._id)) continue;
+    const by = await getProfile((r.invitedBy || {})[me._id] || r.ownerId);
+    const ev = await wixData.query('RoomEvents').eq('roomId', r._id).gt('start', now).ascending('start').limit(1).find(SUPPRESS);
+    invites.push({
+      _id: r._id, name: r.name, presetName: (PRESETS[r.preset] || PRESETS.free).name, memberCount: (r.memberIds || []).length,
+      invitedBy: (by && by.nickname) || '', nextStart: ev.items[0] ? ev.items[0].start : null, nextPlace: ev.items[0] ? ev.items[0].place : ''
+    });
+  }
+
   const main = cards.find((c) => c.isMain) || null;
   const rest = cards.filter((c) => !c.isMain);
-  return { main, owned: rest.filter((c) => c.owned), joined: rest.filter((c) => !c.owned), open };
+  return { main, owned: rest.filter((c) => c.owned), joined: rest.filter((c) => !c.owned), open, invites };
+});
+
+// 届いた招待に答える(accept が true なら参加、false なら断る)
+export const respondToInvite = webMethod(Permissions.SiteMember, async (roomId, accept) => {
+  const me = await currentMember.getMember();
+  if (!(await isActive(me._id))) throw new Error('コミュニティに参加している人だけが使えます');
+  const room = await wixData.get('Rooms', roomId, SUPPRESS);
+  if (!room || (room.invitedIds || []).indexOf(me._id) < 0) return { ok: false, reason: 'この招待はもうありません' };
+  if (accept) {
+    await addRoomMember(room, me._id);
+  } else {
+    removeInvite(room, me._id);
+    await wixData.update('Rooms', room, SUPPRESS);
+  }
+  return { ok: true, roomId: room._id, joined: !!accept };
 });
 
 // 公開プロジェクトに自分で参加する

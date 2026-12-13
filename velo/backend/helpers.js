@@ -29,13 +29,20 @@ export async function logAction(by, action, targetId, detail) {
   return wixData.insert('ModLog', { by, action, targetId: targetId || '', detail: detail || '' }, SUPPRESS);
 }
 
-// ルームにメンバーを足す(Rooms の memberIds)
+// ルームにメンバーを足す(Rooms の memberIds)。招待中だった場合は、招待中から外す
 export async function addRoomMember(room, memberId) {
   const ids = room.memberIds || [];
-  if (ids.indexOf(memberId) < 0) {
-    room.memberIds = ids.concat([memberId]);
-    await wixData.update('Rooms', room, SUPPRESS);
-  }
+  const invited = room.invitedIds || [];
+  if (ids.indexOf(memberId) >= 0 && invited.indexOf(memberId) < 0) return;
+  if (ids.indexOf(memberId) < 0) room.memberIds = ids.concat([memberId]);
+  removeInvite(room, memberId);
+  await wixData.update('Rooms', room, SUPPRESS);
+}
+
+// 招待中の印を外す(保存はしない)
+export function removeInvite(room, memberId) {
+  room.invitedIds = (room.invitedIds || []).filter((id) => id !== memberId);
+  if (room.invitedBy) delete room.invitedBy[memberId];
 }
 
 // ルームのメンバーかどうか
@@ -43,15 +50,19 @@ export function isRoomMember(room, memberId) {
   return !!room && (room.memberIds || []).indexOf(memberId) >= 0;
 }
 
-// 参加中の人だけをルームに足す(直接誘うときと、ルームを作るときに使う)。足した人数を返す
-export async function addActiveMembers(room, memberIds) {
+// コミュニティの参加中の人を、ルームに招待する(本人が「参加する」を押すと入る)。
+// すでにメンバー・招待中の人は除く。招待した人数を返す
+export async function inviteActiveMembers(room, memberIds, byId) {
   const ids = (memberIds || []).filter((id) => typeof id === 'string').slice(0, 200);
   if (!ids.length) return 0;
   const res = await wixData.query('MusicProfile').hasSome('memberId', ids).eq('communityStatus', 'active').limit(1000).find(SUPPRESS);
-  const current = room.memberIds || [];
-  const add = res.items.map((p) => p.memberId).filter((id) => current.indexOf(id) < 0);
+  const members = room.memberIds || [];
+  const invited = room.invitedIds || [];
+  const add = res.items.map((p) => p.memberId).filter((id) => members.indexOf(id) < 0 && invited.indexOf(id) < 0);
   if (add.length) {
-    room.memberIds = current.concat(add);
+    room.invitedIds = invited.concat(add);
+    room.invitedBy = Object.assign({}, room.invitedBy || {});
+    add.forEach((id) => { room.invitedBy[id] = byId; });
     await wixData.update('Rooms', room, SUPPRESS);
   }
   return add.length;

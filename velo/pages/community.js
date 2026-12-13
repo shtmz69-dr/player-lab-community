@@ -10,11 +10,11 @@ import {
   joinWithInvite, applyToCommunity, listPending, approveApplicant
 } from 'backend/invites.web';
 import {
-  listPresets, createRoomFromPreset, listMyRooms, joinPublicRoom, getRoom,
+  listPresets, createRoomFromPreset, listMyRooms, joinPublicRoom, getRoom, respondToInvite,
   addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom
 } from 'backend/rooms.web';
 import { listMessages, sendMessage, uploadChunk, hideMessage } from 'backend/chat.web';
-import { listCommunityMembers, getMemberProfile, listRoomMembers, addMembersToRoom } from 'backend/people.web';
+import { listCommunityMembers, getMemberProfile, listRoomMembers, inviteMembersToRoom } from 'backend/people.web';
 import { getEventDetail, answerRsvp } from 'backend/rsvp.web';
 import { listMembers, removeMember, listModLog } from 'backend/moderation.web';
 
@@ -22,10 +22,10 @@ import { listMembers, removeMember, listModLog } from 'backend/moderation.web';
 const BACKEND = {
   getMyCommunityStatus, getMyProfile, saveMyProfile, createInviteLink, getInvite,
   joinWithInvite, applyToCommunity, listPending, approveApplicant,
-  listPresets, createRoomFromPreset, listMyRooms, joinPublicRoom, getRoom,
+  listPresets, createRoomFromPreset, listMyRooms, joinPublicRoom, getRoom, respondToInvite,
   addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom,
   listMessages, sendMessage, uploadChunk, hideMessage,
-  listCommunityMembers, getMemberProfile, listRoomMembers, addMembersToRoom,
+  listCommunityMembers, getMemberProfile, listRoomMembers, inviteMembersToRoom,
   getEventDetail, answerRsvp,
   listMembers, removeMember, listModLog
 };
