@@ -79,7 +79,7 @@
     var hours = '', mins = '';
     for (var h = 6; h <= 23; h++) hours += '<option' + (h === 19 ? ' selected' : '') + '>' + pad(h) + '</option>';
     ['00', '15', '30', '45'].forEach(function (m) { mins += '<option>' + m + '</option>'; });
-    return '<div class="when">' +
+    return '<div class="when when-dt">' +
       '<label class="field"><span>日付</span><input type="date" id="' + prefix + 'Date"></label>' +
       '<label class="field"><span>時</span><select id="' + prefix + 'Hour">' + hours + '</select></label>' +
       '<label class="field"><span>分</span><select id="' + prefix + 'Min">' + mins + '</select></label></div>';

@@ -115,6 +115,13 @@ fieldset.field { border: 0; padding: 0; margin: 0; }
 input[type=text], input[type=date], select, textarea { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #CFCFCA; border-radius: 10px; background: #fff; }
 textarea { min-height: 88px; resize: vertical; }
 .when { display: grid; grid-template-columns: 1fr 88px 88px; gap: 8px; align-items: end; }
+.when > * { min-width: 0; }
+.when input, .when select { min-width: 0; max-width: 100%; }
+input[type=date] { -webkit-appearance: none; appearance: none; display: block; line-height: 1.4; }
+@media (max-width: 520px) {
+  .when-dt { grid-template-columns: 1fr 1fr; }
+  .when-dt > :first-child { grid-column: 1 / -1; }
+}
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid #CFCFCA; background: #fff; cursor: pointer; font-size: 14px; }
 .chip.on { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 700; }
