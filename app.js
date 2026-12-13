@@ -99,7 +99,7 @@
     } catch (e) { /* storage unavailable: run in memory */ }
     return seed();
   }
-  function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch (e) { /* ignore */ } }
+  function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); return true; } catch (e) { return false; } }
   function uid(prefix) { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
   // ---------- helpers ----------
@@ -135,9 +135,10 @@
     return new Date(d.getTime() - off * 60000).toISOString().slice(0, 16);
   }
   function fromLocalInput(v) { return v ? new Date(v).toISOString() : null; }
+  function avatarInner(u) { return u.photo ? '<img src="' + esc(u.photo) + '" alt="">' : esc(u.initial); }
   function avatar(u, cls) {
     if (!u) return '';
-    return '<a href="#/profile/' + esc(u.id) + '" class="avatar ' + (cls || 'avatar-sm') + (u.role === 'guest' ? ' avatar-light' : '') + '" aria-label="' + esc(u.name) + 'のプロフィール">' + esc(u.initial) + '</a>';
+    return '<a href="#/profile/' + esc(u.id) + '" class="avatar ' + (cls || 'avatar-sm') + (u.role === 'guest' && !u.photo ? ' avatar-light' : '') + '" aria-label="' + esc(u.name) + 'のプロフィール">' + avatarInner(u) + '</a>';
   }
   function roleLabel(u) { return u.role === 'admin' ? '管理者' : u.role === 'guest' ? 'ゲスト会員' : 'スクール生'; }
   function toast(msg) {
@@ -282,19 +283,79 @@
     people: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/></svg>'
   };
 
+  // ---------- 日時の入力(カレンダー + よく使う時間) ----------
+  var COMMON_TIMES = ['10:00', '13:00', '15:00', '18:00', '19:00', '20:00'];
+  function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function nextDow(dow, weeksAhead) { var d = new Date(); d.setHours(0, 0, 0, 0); var add = (dow - d.getDay() + 7) % 7 || 7; d.setDate(d.getDate() + add + 7 * (weeksAhead || 0)); return d; }
+  function whenFields(prefix, local, opts) {
+    opts = opts || {};
+    var date = local ? local.slice(0, 10) : '';
+    var time = local ? local.slice(11, 16) : (opts.defaultTime || '19:00');
+    var custom = COMMON_TIMES.indexOf(time) < 0;
+    var hh = time.slice(0, 2), mm = time.slice(3, 5);
+    var quick = [['今度の土曜', nextDow(6)], ['今度の日曜', nextDow(0)], ['来週の土曜', nextDow(6, 1)]];
+    var hours = []; for (var h = 7; h <= 23; h++) hours.push(String(h).padStart(2, '0'));
+    return '<fieldset class="when"><legend class="small bold">' + esc(opts.label || '日時') + '</legend>' +
+      '<div class="when-row"><input type="date" name="' + prefix + '_date" id="' + prefix + '_date" value="' + esc(date) + '"' + (opts.required ? ' required' : '') + ' aria-label="日付">' +
+      '<div class="quick-dates">' + quick.map(function (q) { return '<button type="button" class="chip-btn" data-set-date="' + ymd(q[1]) + '" data-target="' + prefix + '_date">' + q[0] + '<span class="xsmall muted"> ' + (q[1].getMonth() + 1) + '/' + q[1].getDate() + '</span></button>'; }).join('') + '</div></div>' +
+      '<div class="small bold" style="margin-top:10px">開始時間</div><div class="time-chips">' +
+      COMMON_TIMES.map(function (t) { return '<label class="time-chip"><input type="radio" name="' + prefix + '_time" value="' + t + '"' + (t === time ? ' checked' : '') + '><span>' + t + '</span></label>'; }).join('') +
+      '<label class="time-chip"><input type="radio" name="' + prefix + '_time" value="custom"' + (custom ? ' checked' : '') + '><span>ほかの時間</span></label></div>' +
+      '<div class="time-custom"><select name="' + prefix + '_h" aria-label="時" data-custom-for="' + prefix + '">' + hours.map(function (x) { return '<option' + (x === hh ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select><span>:</span>' +
+      '<select name="' + prefix + '_m" aria-label="分" data-custom-for="' + prefix + '">' + ['00', '15', '30', '45'].map(function (x) { return '<option' + (x === mm ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></div>' +
+      (opts.hint ? '<small class="muted">' + esc(opts.hint) + '</small>' : '') + '</fieldset>';
+  }
+  function readWhen(fd, prefix) {
+    var date = String(fd.get(prefix + '_date') || ''); if (!date) return '';
+    var t = String(fd.get(prefix + '_time') || '19:00');
+    if (t === 'custom') t = fd.get(prefix + '_h') + ':' + fd.get(prefix + '_m');
+    return date + 'T' + t;
+  }
+  function deadlineFields() {
+    return '<fieldset class="field" style="border:0;padding:0;margin:0"><legend class="small bold">出欠の締切</legend><div class="checks">' +
+      [['1', '前日'], ['3', '3日前'], ['7', '1週間前']].map(function (o) { return '<label class="check"><input type="radio" name="dl" value="' + o[0] + '"' + (o[0] === '3' ? ' checked' : '') + '> ' + o[1] + '</label>'; }).join('') + '</div></fieldset>';
+  }
+
+  // ---------- 画像 ----------
+  // 試作版ではブラウザ内に保存するので、送る前に小さくします。
+  function readImage(file, max, square, cb) {
+    if (!file || !/^image\//.test(file.type)) { toast('画像ファイルを選んでください'); return; }
+    var fr = new FileReader();
+    fr.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight, sx = 0, sy = 0, sw = w, sh = h;
+        if (square) { var s = Math.min(w, h); sx = (w - s) / 2; sy = (h - s) / 2; sw = sh = s; w = h = Math.min(max, s); }
+        else { var k = Math.min(1, max / Math.max(w, h)); w = Math.round(w * k); h = Math.round(h * k); }
+        var c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+        cb(c.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = function () { toast('この画像は読み込めませんでした'); };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  }
+  function msgPreview(m) { return m.text || (m.image ? '画像を送りました' : ''); }
+  function photoField(u) {
+    return '<div class="field"><span>プロフィール画像</span><div class="row"><span id="photoPreview">' + avatar(u, 'avatar-lg') + '</span>' +
+      '<label class="btn btn-sm">画像を選ぶ<input type="file" accept="image/*" id="photoInput" class="visually-hidden"></label>' +
+      (u.photo ? '<button type="button" class="link-btn" data-photo-remove>画像を外す</button>' : '') + '</div><small>正方形に切り取って表示します</small></div>';
+  }
+
   // ---------- pages ----------
   function newsRow(it) {
     var tag, title, sub, href;
     if (it.kind === 'important') { tag = '<span class="tag tag-dark">重要</span>'; title = it.msg.text; sub = it.room.name + ' ・ ' + fmtAgo(it.ts); href = '#/room/' + it.room.id; }
     else if (it.kind === 'invite') { var f = userById(it.invite.fromId), rr = roomById(it.invite.roomId); tag = '<span class="tag tag-accent">誘い</span>'; title = f.name + 'さんから「' + rr.name + '」へ'; sub = it.invite.note || '仲間に誘われています'; href = '#/invites'; }
     else if (it.kind === 'rsvp') { tag = '<span class="tag">出欠</span>'; title = it.event.title + ' ' + fmtDay(it.event.date) + ' 未回答'; sub = it.event.deadline ? '締切 ' + fmtDate(it.event.deadline) : ''; href = '#/event/' + it.event.id; }
-    else { tag = '<span class="tag">会話</span>'; title = it.room.name + ' に' + it.count + '件'; sub = (userById(it.last.userId) || {}).name + ':' + it.last.text; href = '#/room/' + it.room.id; }
+    else { tag = '<span class="tag">会話</span>'; title = it.room.name + ' に' + it.count + '件'; sub = (userById(it.last.userId) || {}).name + ':' + msgPreview(it.last); href = '#/room/' + it.room.id; }
     return '<a class="list-row" href="' + href + '">' + tag + '<span class="grow"><span class="ellipsis bold small">' + esc(title) + '</span><span class="ellipsis xsmall muted">' + esc(sub) + '</span></span><span class="chev" aria-hidden="true">›</span></a>';
   }
   function roomRow(r) {
     var last = db.messages.filter(function (m) { return m.roomId === r.id; }).slice(-1)[0];
     var n = isMember(r) ? unreadCount(r) : 0;
-    var lastText = last ? (userById(last.userId) || {}).name + ':' + last.text : r.desc;
+    var lastText = last ? (userById(last.userId) || {}).name + ':' + msgPreview(last) : r.desc;
     return '<a class="list-row" href="#/room/' + esc(r.id) + '"><span class="room-icon">' + esc(r.visibility === 'admin' ? '本部' : presetById(r.preset).short) + '</span>' +
       '<span class="grow"><span class="ellipsis bold">' + esc(r.name) + '</span><span class="ellipsis small muted">' + esc(lastText) + '</span></span>' +
       '<span class="xsmall muted">' + VIS_LABEL[r.visibility] + '</span>' + (n ? '<span class="badge">' + n + '</span>' : '') + '</a>';
@@ -351,8 +412,8 @@
     return '<a class="proj" href="#/room/' + esc(r.id) + '">' +
       '<div class="between" style="align-items:center"><span class="xsmall muted">' + esc(presetById(r.preset).name) + ' ・ ' + VIS_LABEL[r.visibility] + '</span>' + (n ? '<span class="badge">' + n + '</span>' : '') + '</div>' +
       '<span class="proj-name">' + esc(r.name) + '</span>' + evHtml +
-      '<span class="small ellipsis muted">' + (last ? esc((userById(last.userId) || {}).name + ':' + last.text) : 'まだ会話はありません') + '</span>' +
-      '<span class="proj-members">' + members.slice(0, 5).map(function (m) { return '<span class="mini' + (m.role === 'guest' ? ' light' : '') + '" title="' + esc(m.name) + '">' + esc(m.initial) + '</span>'; }).join('') + (members.length > 5 ? '<span class="xsmall muted">+' + (members.length - 5) + '</span>' : '') + '<span class="xsmall muted" style="margin-left:6px">' + members.length + '人</span></span>' +
+      '<span class="small ellipsis muted">' + (last ? esc((userById(last.userId) || {}).name + ':' + msgPreview(last)) : 'まだ会話はありません') + '</span>' +
+      '<span class="proj-members">' + members.slice(0, 5).map(function (m) { return '<span class="mini' + (m.role === 'guest' && !m.photo ? ' light' : '') + '" title="' + esc(m.name) + '">' + avatarInner(m) + '</span>'; }).join('') + (members.length > 5 ? '<span class="xsmall muted">+' + (members.length - 5) + '</span>' : '') + '<span class="xsmall muted" style="margin-left:6px">' + members.length + '人</span></span>' +
       '</a>';
   }
   function pageHome() {
@@ -440,10 +501,10 @@
       body = '<div class="chat" id="chat">' + (msgs.length ? msgs.map(function (m) {
         var u = userById(m.userId) || { name: '退会したユーザー', initial: '?' };
         return '<div class="msg' + (m.userId === db.currentUserId ? ' mine' : '') + (m.important ? ' important' : '') + '">' + avatar(u) +
-          '<div class="msg-body"><div class="msg-meta">' + esc(u.name) + ' ・ ' + fmtAgo(m.ts) + (m.important ? ' ・ <b>重要</b>' : '') + '</div><div class="msg-text">' + esc(m.text) + '</div></div></div>';
+          '<div class="msg-body"><div class="msg-meta">' + esc(u.name) + ' ・ ' + fmtAgo(m.ts) + (m.important ? ' ・ <b>重要</b>' : '') + '</div>' + (m.text ? '<div class="msg-text">' + esc(m.text) + '</div>' : '') + (m.image ? '<button type="button" class="msg-img" data-view-img="' + esc(m.id) + '" aria-label="画像を大きく見る"><img src="' + esc(m.image) + '" alt="送られた画像"></button>' : '') + '</div></div>';
       }).join('') : '<p class="empty">まだメッセージはありません。最初のひとことをどうぞ。</p>') + '</div>';
       if (canPost(r)) {
-        body += '<form class="composer" data-post="' + esc(r.id) + '"><label class="sr" style="position:absolute;left:-9999px" for="msgInput">メッセージ</label><textarea id="msgInput" name="text" placeholder="メッセージを入力(Ctrl+Enterで送信)" required></textarea>' +
+        body += '<form class="composer" data-post="' + esc(r.id) + '"><label class="sr" style="position:absolute;left:-9999px" for="msgInput">メッセージ</label><label class="btn img-btn" title="画像を送る"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></svg><span class="visually-hidden">画像を送る</span><input type="file" accept="image/*" id="chatImage" class="visually-hidden" data-room="' + esc(r.id) + '"></label><textarea id="msgInput" name="text" placeholder="メッセージを入力(Ctrl+Enterで送信)" required></textarea>' +
           (r.visibility === 'admin' ? '<label class="check" style="min-height:44px"><input type="checkbox" name="important"> 重要</label>' : '') +
           '<button class="btn btn-accent" type="submit">送信</button></form>';
       } else if (r.visibility === 'admin') {
@@ -510,7 +571,7 @@
       return head + '<form class="card stack" id="wizForm" style="max-width:640px">' +
         '<div class="row"><span class="tag tag-accent">' + esc(p.name) + '</span><button type="button" class="link-btn" data-wiz-back>選び直す</button></div>' +
         '<label class="field"><span>ルームの名前</span><input type="text" name="name" required value="' + esc(d.name || p.name) + '"></label>' +
-        '<label class="field"><span>日時</span><input type="datetime-local" name="date" value="' + esc(d.date || '') + '"><small>あとから決める場合は空欄のままで大丈夫です</small></label>' +
+        whenFields('w', d.date || '', { hint: '日付を空欄にすると、日時はあとから決められます' }) +
         (p.id === 'studio' ? '<label class="field"><span>繰り返し</span><select name="repeat"><option value="none">なし</option><option value="weekly">毎週</option><option value="biweekly">隔週</option></select></label>' : '') +
         '<label class="field"><span>場所</span><input type="text" name="place" value="' + esc(d.place || '') + '" placeholder="例: スタジオA"></label>' +
         '<label class="field"><span>ひとこと</span><input type="text" name="desc" value="' + esc(d.desc || '') + '" placeholder="例: 春の発表会に向けたバンドです"></label>' +
@@ -553,7 +614,7 @@
       return '<div class="checks">' + list.map(function (x) { return '<label class="check"><input type="' + (type || 'checkbox') + '" name="' + name + '" value="' + esc(x) + '"' + (sel.indexOf(x) >= 0 ? ' checked' : '') + '> ' + esc(x) + '</label>'; }).join('') + '</div>';
     }
     return backLink() + '<h1 style="margin-bottom:16px">プロフィールを編集</h1><form class="card stack" id="meForm" style="max-width:720px">' +
-      '<label class="field"><span>表示名</span><input type="text" name="name" required value="' + esc(u.name) + '"></label>' +
+      photoField(u) + '<label class="field"><span>表示名</span><input type="text" name="name" required value="' + esc(u.name) + '"></label>' +
       '<fieldset class="field" style="border:0;padding:0;margin:0"><legend class="small bold">担当楽器(メイン)</legend>' + checks('main', INSTRUMENTS, [u.main], 'radio') + '</fieldset>' +
       '<fieldset class="field" style="border:0;padding:0;margin:0"><legend class="small bold">サブ楽器</legend>' + checks('sub', ['なし'].concat(INSTRUMENTS), [u.sub || 'なし'], 'radio') + '</fieldset>' +
       '<fieldset class="field" style="border:0;padding:0;margin:0"><legend class="small bold">経験</legend>' + checks('level', LEVELS, [u.level], 'radio') + '</fieldset>' +
@@ -660,9 +721,9 @@
     var r = roomById(roomId);
     openModal('<h2>イベントを追加</h2><form class="stack" id="eventForm" data-room="' + esc(r.id) + '">' +
       '<label class="field"><span>イベント名</span><input type="text" name="title" required value="' + esc(r.name) + '"></label>' +
-      '<label class="field"><span>日時</span><input type="datetime-local" name="date" required></label>' +
+      whenFields('ev', '', { required: true }) +
       '<label class="field"><span>場所</span><input type="text" name="place" placeholder="例: スタジオA"></label>' +
-      '<label class="field"><span>締切</span><input type="datetime-local" name="deadline"><small>空欄なら開催の3日前</small></label>' +
+      deadlineFields() +
       '<label class="field"><span>メモ</span><input type="text" name="note"></label>' +
       '<div class="row"><button class="btn btn-accent" type="submit">追加</button><button class="btn" type="button" data-close-modal>閉じる</button></div></form>');
   }
@@ -757,13 +818,14 @@
     if (f.id === 'inviteForm') { var n = sendInvites(f.dataset.room, fd.getAll('to'), fd.get('note')); closeModal(); toast(n ? n + '人を誘いました' : '誘う人を選んでください'); return; }
     if (f.id === 'wantForm') { sendInvites(String(fd.get('room')), [f.dataset.user], fd.get('note')); closeModal(); toast('誘いました'); return; }
     if (f.id === 'eventForm') {
-      var date = fromLocalInput(fd.get('date'));
-      var dl = fromLocalInput(fd.get('deadline')) || new Date(new Date(date).getTime() - 3 * DAY).toISOString();
+      var date = fromLocalInput(readWhen(fd, 'ev'));
+      if (!date) { toast('日付を選んでください'); return; }
+      var dl = new Date(new Date(date).getTime() - Number(fd.get('dl') || 3) * DAY).toISOString();
       db.events.push({ id: uid('e'), roomId: f.dataset.room, title: String(fd.get('title')), date: date, place: String(fd.get('place') || ''), deadline: dl, note: String(fd.get('note') || ''), repeat: 'none' });
       save(); closeModal(); toast('イベントを追加しました'); render(); return;
     }
     if (f.id === 'wizForm') {
-      wizard.data = { name: fd.get('name'), date: fd.get('date'), place: fd.get('place'), desc: fd.get('desc'), visibility: fd.get('visibility') || 'invite', repeat: fd.get('repeat') || 'none' };
+      wizard.data = { name: fd.get('name'), date: readWhen(fd, 'w'), place: fd.get('place'), desc: fd.get('desc'), visibility: fd.get('visibility') || 'invite', repeat: fd.get('repeat') || 'none' };
       wizard.step = 3; render(); return;
     }
     if (f.id === 'wizInvite') {
@@ -895,7 +957,7 @@
     var body;
     if (onb.step === 1) {
       body = '<h1>ようこそ、' + esc(u.name) + 'さん</h1><p class="small">はじめに、あなたの音楽のことを教えてください。3つの質問で終わります。あとからいつでも変えられます。</p>' + steps +
-        '<form class="stack" id="onbForm" data-step="1"><label class="field"><span>表示名</span><input type="text" name="name" required value="' + esc(u.name) + '"></label>' +
+        '<form class="stack" id="onbForm" data-step="1">' + photoField(u) + '<label class="field"><span>表示名</span><input type="text" name="name" required value="' + esc(u.name) + '"></label>' +
         '<fieldset class="field" style="border:0;padding:0;margin:0"><legend class="small bold">メインの楽器</legend>' + radios('main', INSTRUMENTS, u.main) + '</fieldset>' +
         '<fieldset class="field" style="border:0;padding:0;margin:0"><legend class="small bold">サブの楽器</legend>' + radios('sub', ['なし'].concat(INSTRUMENTS), u.sub || 'なし') + '</fieldset>' +
         '<fieldset class="field" style="border:0;padding:0;margin:0"><legend class="small bold">経験</legend>' + radios('level', LEVELS, u.level) + '</fieldset>' +
@@ -988,6 +1050,41 @@
     if (d.logout !== undefined) { db.currentUserId = null; save(); toast('ログアウトしました'); location.hash = '#/'; render(); return; }
   });
 
+  // ---------- 日時・画像の操作 ----------
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest('button'); if (!el) return;
+    var d = el.dataset;
+    if (d.setDate) { var inp = document.getElementById(d.target); if (inp) { inp.value = d.setDate; inp.dispatchEvent(new Event('change', { bubbles: true })); } return; }
+    if (d.viewImg) { var m = db.messages.find(function (x) { return x.id === d.viewImg; }); if (m) openModal('<img class="img-view" src="' + esc(m.image) + '" alt="送られた画像"><div class="row"><button class="btn" data-close-modal>閉じる</button></div>'); return; }
+    if (d.photoRemove !== undefined) { var u = me(); delete u.photo; save(); render(); toast('プロフィール画像を外しました'); return; }
+  });
+  document.addEventListener('change', function (ev) {
+    var t = ev.target;
+    if (t.dataset && t.dataset.customFor) {
+      var r = t.form && t.form.querySelector('input[name="' + t.dataset.customFor + '_time"][value="custom"]'); if (r) r.checked = true; return;
+    }
+    if (t.id === 'photoInput' && t.files && t.files[0]) {
+      readImage(t.files[0], 256, true, function (url) {
+        var u = me(), before = u.photo; u.photo = url;
+        if (!save()) { u.photo = before; toast('ブラウザの保存容量がいっぱいです'); return; }
+        var pv = $('#photoPreview'); if (pv) pv.innerHTML = avatar(u, 'avatar-lg');
+        $('#meAvatar').innerHTML = avatarInner(u);
+        toast('プロフィール画像を変えました');
+      });
+      return;
+    }
+    if (t.id === 'chatImage' && t.files && t.files[0]) {
+      var roomId = t.dataset.room;
+      readImage(t.files[0], 1280, false, function (url) {
+        var box = $('#msgInput'); var text = box ? box.value.trim() : '';
+        var msg = { id: uid('m'), roomId: roomId, userId: db.currentUserId, text: text, image: url, ts: new Date().toISOString(), important: false };
+        db.messages.push(msg);
+        if (!save()) { db.messages.pop(); toast('ブラウザの保存容量がいっぱいです。試作版では画像をたくさん保存できません'); return; }
+        markRead(roomId); render(); toast('画像を送りました');
+      });
+    }
+  });
+
   // ---------- render / routing ----------
   function render() {
     var u = me();
@@ -995,7 +1092,7 @@
     var sel = $('#userSwitch');
     sel.innerHTML = '<option value=""' + (!u ? ' selected' : '') + '>未ログイン(初めて来た人)</option>' + db.users.map(function (x) { return '<option value="' + esc(x.id) + '"' + (u && x.id === u.id ? ' selected' : '') + '>' + esc(x.name) + '(' + roleLabel(x) + (x.status === 'pending' ? '・承認待ち' : x.status === 'suspended' ? '・停止中' : x.profileDone === false ? '・初回設定前' : '') + ')</option>'; }).join('');
     document.body.classList.toggle('logged-out', !u);
-    var av = $('#meAvatar'); if (u) { av.textContent = u.initial; av.href = '#/profile/' + u.id; }
+    var av = $('#meAvatar'); if (u) { av.innerHTML = avatarInner(u); av.href = '#/profile/' + u.id; }
     $('#adminNav').hidden = !u || !isAdmin();
 
     var parts = (location.hash.replace(/^#\/?/, '') || '').split('/');
