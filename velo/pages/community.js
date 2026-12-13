@@ -1,61 +1,69 @@
-// ページコード:/community(コミュニティのホーム)
-// 参加の状態で画面を切り替え、参加中なら「立ち上げた/進行中のプロジェクト」を並べる。
-import wixLocationFrontend from 'wix-location-frontend';
-import wixWindowFrontend from 'wix-window-frontend';
-import { getMyCommunityStatus, createInviteLink } from 'backend/invites.web';
-import { listMyRooms } from 'backend/rooms.web';
+// ページ:/community(メニューから開く親ページ)のページコード
+// 画面は HTML埋め込み(ID: app)の中。このコードは橋渡しだけをする。
+// HTML埋め込みから「○○して」と頼まれたら、バックエンドを呼んで結果を返す。
 
-const WD = ['日', '月', '火', '水', '木', '金', '土'];
-function fmt(d) {
-  if (!d) return '次の予定はまだありません';
-  d = new Date(d);
-  return `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]}) ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
+import wixLocation from 'wix-location-frontend';
+import wixWindow from 'wix-window-frontend';
+import { authentication } from 'wix-members-frontend';
+import {
+  getMyCommunityStatus, getMyProfile, saveMyProfile, createInviteLink, getInvite,
+  joinWithInvite, applyToCommunity, listPending, approveApplicant
+} from 'backend/invites.web';
+import {
+  listPresets, createRoomFromPreset, listMyRooms, addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms
+} from 'backend/rooms.web';
+import { getEventDetail, answerRsvp } from 'backend/rsvp.web';
+import { listMembers, removeMember, listModLog } from 'backend/moderation.web';
 
-$w.onReady(async () => {
-  const st = await getMyCommunityStatus();
-  if (st.status === 'active' && !st.profileDone) { wixLocationFrontend.to('/welcome-setup'); return; }
-  const stateName = { active: 'active', pending: 'pending', removed: 'removed' }[st.status] || 'apply';
-  $w('#statusBox').changeState(stateName);
-  if (stateName !== 'active') {
-    $w('#applyButton').onClick(() => wixLocationFrontend.to('/apply'));
-    return;
+// チャット(Wix Groups のグループページ)のURL。サイトで違う場合はここだけ直す
+const GROUP_PATH = '/group/';
+
+// HTML埋め込みから呼べるバックエンドの関数(権限のチェックはバックエンド側で行う)
+const BACKEND = {
+  getMyCommunityStatus, getMyProfile, saveMyProfile, createInviteLink, getInvite,
+  joinWithInvite, applyToCommunity, listPending, approveApplicant,
+  listPresets, createRoomFromPreset, listMyRooms, addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms,
+  getEventDetail, answerRsvp,
+  listMembers, removeMember, listModLog
+};
+
+// ページ側でしかできないこと(ログイン、ページ移動、コピー)
+const PAGE = {
+  init: async () => ({
+    loggedIn: authentication.loggedIn(),
+    query: wixLocation.query,
+    baseUrl: wixLocation.baseUrl
+  }),
+  login: async (mode) => {
+    await authentication.promptLogin({ mode: mode === 'signup' ? 'signup' : 'login' });
+    return true;
+  },
+  openChat: async (slug) => {
+    if (!slug) throw new Error('チャットが見つかりません');
+    wixLocation.to(GROUP_PATH + encodeURIComponent(slug));
+    return true;
+  },
+  copy: async (text) => {
+    await wixWindow.copyToClipboard(String(text));
+    return true;
   }
+};
 
-  $w('#greeting').text = `こんにちは、${st.nickname || ''}さん`;
-  $w('#newProjectButton').onClick(() => wixLocationFrontend.to('/new-project'));
-  if (st.role === 'admin') { $w('#adminButton').show(); $w('#adminButton').onClick(() => wixLocationFrontend.to('/community-admin')); }
-
-  const { owned, joined } = await listMyRooms();
-  setupRepeater('o', owned, true);
-  setupRepeater('j', joined, false);
-});
-
-// 立ち上げたプロジェクト(o)と進行中のプロジェクト(j)は、同じ作りのリピーター
-function setupRepeater(p, items, owned) {
-  if (!items.length) { $w(`#${p}Repeater`).collapse(); $w(`#${p}Empty`).expand(); return; }
-  $w(`#${p}Empty`).collapse();
-  $w(`#${p}Repeater`).onItemReady(($item, it) => {
-    $item(`#${p}Name`).text = it.name;
-    $item(`#${p}Preset`).text = `${it.presetName} ・ ${it.memberCount}人`;
-    $item(`#${p}Next`).text = it.nextStart ? `${fmt(it.nextStart)} ${it.nextPlace || ''}` : fmt(null);
-    $item(`#${p}Status`).text = !it.nextEventId ? '' : owned
-      ? (it.waiting ? `未回答 ${it.waiting}人` : '全員回答済み')
-      : (it.myRsvp ? `回答済み:${it.myRsvp}` : '出欠 未回答');
-    $item(`#${p}Missing`).text = it.missing.length ? `${it.missing.join('・')} 募集中` : '';
-    $item(`#${p}OpenButton`).onClick(() => wixLocationFrontend.to(`/group/${it.slug}`)); // チャット(Wix Groups)
-    if (it.nextEventId) {
-      $item(`#${p}EventButton`).show();
-      $item(`#${p}EventButton`).onClick(() => wixLocationFrontend.to(`/event?id=${it.nextEventId}`));
-    } else {
-      $item(`#${p}EventButton`).hide();
+$w.onReady(() => {
+  const app = $w('#app');
+  app.onMessage(async (event) => {
+    const m = event.data;
+    if (!m || m.plc !== 1) return;
+    const fn = PAGE[m.fn] || BACKEND[m.fn];
+    let reply;
+    try {
+      if (!fn) throw new Error('使えない操作です: ' + m.fn);
+      const data = await fn(...(m.args || []));
+      // 日付などをそのまま送れる形にする
+      reply = { plc: 1, id: m.id, ok: true, data: data === undefined ? null : JSON.parse(JSON.stringify(data)) };
+    } catch (e) {
+      reply = { plc: 1, id: m.id, ok: false, error: (e && e.message) || String(e) };
     }
-    $item(`#${p}InviteButton`).onClick(async () => {
-      const { code } = await createInviteLink(it._id);
-      const url = `${wixLocationFrontend.baseUrl}/join?code=${code}`;
-      await wixWindowFrontend.copyToClipboard(url);
-      $item(`#${p}InviteButton`).label = 'リンクをコピーしました';
-    });
+    app.postMessage(reply);
   });
-  $w(`#${p}Repeater`).data = items;
-}
+});

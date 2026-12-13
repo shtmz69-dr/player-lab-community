@@ -1,0 +1,533 @@
+/* Player Lab Community — Wix HTML埋め込みの中で動く画面
+ *
+ * この画面はデータを持たない。必要なものは全部、外側のWixページのコード
+ * (velo/pages/community.js)に postMessage で頼み、ページのコードが
+ * バックエンド(velo/backend)を呼んで結果を返す。
+ * ログイン中の人の判定や権限のチェックは、すべてバックエンドが行う。
+ */
+(function () {
+  'use strict';
+
+  var PARTS = ['Dr', 'Ba', 'Gt', 'Key', 'Vo'];
+  var INSTRUMENTS = ['ドラム', 'ベース', 'ギター', 'キーボード', 'ボーカル', 'その他'];
+  var LEVELS = ['はじめて', '1年未満', '1〜3年', '3年以上', '講師'];
+  var GENRES = ['ロック', 'ジャズ', 'ファンク', 'フュージョン', 'メタル', 'J-POP', 'R&B・ソウル', 'ラテン', 'パンク', 'その他'];
+  var REASONS = ['荒らし・迷惑行為', '規約違反', 'なりすまし', '本人の希望', 'その他'];
+  var WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+  var TARGET = window.PLC_ORIGIN || '*';
+
+  /* ---------- ページのコードとのやり取り ---------- */
+  var waiting = {}, seq = 0;
+  function call(fn) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (resolve, reject) {
+      var id = ++seq;
+      waiting[id] = { resolve: resolve, reject: reject };
+      window.parent.postMessage({ plc: 1, id: id, fn: fn, args: args }, TARGET);
+      setTimeout(function () {
+        if (waiting[id]) { delete waiting[id]; reject(new Error('サイトから応答がありません。ページを開き直してください')); }
+      }, fn === 'login' ? 600000 : 30000);
+    });
+  }
+  window.addEventListener('message', function (e) {
+    var m = e.data;
+    if (!m || m.plc !== 1 || !waiting[m.id]) return;
+    var w = waiting[m.id]; delete waiting[m.id];
+    if (m.ok) w.resolve(m.data); else w.reject(new Error(m.error || 'エラーが起きました'));
+  });
+
+  /* ---------- 小さな道具 ---------- */
+  var S = { env: null, me: null, presets: null, skipQuery: false };
+  var app = document.getElementById('plc-app');
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function $(sel, root) { return (root || app).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || app).querySelectorAll(sel)); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function fmt(d) {
+    if (!d) return '';
+    d = new Date(d);
+    return (d.getMonth() + 1) + '/' + d.getDate() + '(' + WEEK[d.getDay()] + ') ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function initial(name) { return esc((name || '?').trim().charAt(0) || '?'); }
+  function avatar(p, cls) {
+    return '<span class="avatar ' + (cls || '') + '">' + (p && p.photo ? '<img alt="" src="' + esc(p.photo) + '">' : initial(p && p.nickname)) + '</span>';
+  }
+  function toast(text) {
+    var t = document.createElement('div'); t.className = 'toast'; t.textContent = text;
+    document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600);
+  }
+  function errMsg(e) { return (e && e.message) || String(e); }
+  function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+  function link(path) { return S.env.baseUrl + path; }
+
+  // 2回押すと実行するボタン
+  function twoTap(btn, label, run) {
+    var armed = false, timer;
+    btn.addEventListener('click', function () {
+      if (!armed) {
+        armed = true; btn.classList.add('armed'); btn.dataset.label = btn.textContent; btn.textContent = label || 'もう一度押すと実行';
+        timer = setTimeout(function () { armed = false; btn.classList.remove('armed'); btn.textContent = btn.dataset.label; }, 4000);
+        return;
+      }
+      clearTimeout(timer); btn.disabled = true; run();
+    });
+  }
+
+  function whenFields(prefix) {
+    var hours = '', mins = '';
+    for (var h = 6; h <= 23; h++) hours += '<option' + (h === 19 ? ' selected' : '') + '>' + pad(h) + '</option>';
+    ['00', '15', '30', '45'].forEach(function (m) { mins += '<option>' + m + '</option>'; });
+    return '<div class="when">' +
+      '<label class="field"><span>日付</span><input type="date" id="' + prefix + 'Date"></label>' +
+      '<label class="field"><span>時</span><select id="' + prefix + 'Hour">' + hours + '</select></label>' +
+      '<label class="field"><span>分</span><select id="' + prefix + 'Min">' + mins + '</select></label></div>';
+  }
+  function readWhen(prefix) {
+    var d = $('#' + prefix + 'Date').value;
+    if (!d) return null;
+    return new Date(d + 'T' + $('#' + prefix + 'Hour').value + ':' + $('#' + prefix + 'Min').value + ':00').toISOString();
+  }
+
+  /* ---------- 枠(ヘッダー・中身・ナビ) ---------- */
+  var ICONS = {
+    home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
+    plus: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+    shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>'
+  };
+  function icon(name) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>'; }
+
+  function frame(body, active) {
+    var me = S.me, withNav = me && me.status === 'active' && me.profileDone;
+    var nav = '';
+    if (withNav) {
+      var items = [['#/home', 'home', 'ホーム'], ['#/new', 'plus', '立ち上げる'], ['#/profile', 'user', 'プロフィール']];
+      if (me.role === 'admin') items.push(['#/admin', 'shield', '管理']);
+      nav = '<nav class="nav" aria-label="メニュー"><div class="nav-in">' + items.map(function (it) {
+        return '<a href="' + it[0] + '"' + (active === it[1] ? ' class="on" aria-current="page"' : '') + '>' + icon(it[1]) + it[2] + '</a>';
+      }).join('') + '</div></nav>';
+    }
+    app.innerHTML = '<div class="shell">' +
+      '<header class="top"><div class="top-in"><div class="brand"><span class="brand-dot"></span>Player Lab Community</div>' +
+      (me && me.nickname ? '<div class="who">' + avatar(me) + esc(me.nickname) + '</div>' : '') + '</div></header>' +
+      '<main class="main"><div class="page">' + body + '</div></main>' + nav + '</div>';
+    $('.main').scrollTop = 0;
+  }
+  function loading(text) { frame('<div class="loading">' + esc(text || '読み込み中…') + '</div>'); }
+  function fail(e) {
+    frame('<div class="card"><h2>うまく読み込めませんでした</h2><p class="small muted">' + esc(errMsg(e)) + '</p><button class="btn" id="retry">もう一度読み込む</button></div>');
+    $('#retry').onclick = boot;
+  }
+
+  /* ---------- 起動と画面の振り分け ---------- */
+  function boot() {
+    loading();
+    call('init').then(function (env) {
+      S.env = env; S.env.query = env.query || {};
+      if (!env.loggedIn) { S.me = null; return route(); }
+      return call('getMyCommunityStatus').then(function (me) { S.me = me; route(); });
+    }).catch(fail);
+  }
+
+  function route() {
+    var q = S.skipQuery ? {} : S.env.query;
+    if (!S.env.loggedIn) return q.join ? viewInvite(q.join) : viewWelcome(!!q.apply);
+    var me = S.me;
+    if (q.join) return viewInvite(q.join);
+    if (me.status === 'removed') return frame('<div class="card"><h2>このアカウントは参加できません</h2><p class="small muted">心当たりがない場合は、スクールまでお問い合わせください。</p></div>');
+    if (me.status === 'pending') return viewPending();
+    if (me.status === 'none') return viewApply();
+    if (!me.profileDone) return viewProfile(true);
+
+    var h = (location.hash || '#/home').slice(2).split('/');
+    if (h[0] === 'new') return viewNew();
+    if (h[0] === 'event' && h[1]) return viewEvent(h[1]);
+    if (h[0] === 'add' && h[1]) return viewAddEvent(h[1]);
+    if (h[0] === 'profile') return viewProfile(false);
+    if (h[0] === 'admin' && me.role === 'admin') return viewAdmin(h[1] || 'pending');
+    return viewHome();
+  }
+  window.addEventListener('hashchange', function () { if (S.env) route(); });
+
+  function doLogin(mode) {
+    call('login', mode).then(boot).catch(function () { /* 閉じた場合は何もしない */ });
+  }
+
+  /* ---------- ログイン前 ---------- */
+  function viewWelcome(fromVenue) {
+    frame('<section class="hero"><h1>Player Lab Community</h1>' +
+      '<p>地元のプレイヤーが集まって、セッション・バンド・ライブを一緒に企画するコミュニティです。Drum Lab. のアカウントでそのまま使えます。</p></section>' +
+      (fromVenue ? '<div class="card"><h2>会場のQRから来た方へ</h2><p class="small">アカウントを作ったあと、参加を申し込めます。管理者が確認したら使えるようになります。</p></div>' : '') +
+      '<div class="stack"><button class="btn btn-accent btn-block" id="signup">アカウントを作る</button>' +
+      '<button class="btn btn-block" id="login">ログイン</button></div>');
+    $('#signup').onclick = function () { doLogin('signup'); };
+    $('#login').onclick = function () { doLogin('login'); };
+  }
+
+  /* ---------- 招待リンク ---------- */
+  function viewInvite(code) {
+    loading();
+    call('getInvite', code).then(function (inv) {
+      if (!inv.valid) {
+        frame('<div class="card"><h2>この招待リンクは使えません</h2><p class="small muted">期限(7日)が切れているか、ルームが削除されています。誘ってくれた人に、新しいリンクを頼んでください。</p><button class="btn" id="next">コミュニティを開く</button></div>');
+        $('#next').onclick = function () { S.skipQuery = true; route(); };
+        return;
+      }
+      var loggedIn = S.env.loggedIn;
+      frame('<section class="hero"><p>招待されています</p><h1>' + esc(inv.roomName) + '</h1>' +
+        '<p>参加すると、このプロジェクトのチャットと出欠に入れます。Player Lab Community にもそのまま参加できます。</p></section>' +
+        (loggedIn
+          ? '<button class="btn btn-accent btn-block" id="join">参加する</button><p class="msg" id="msg"></p>'
+          : '<div class="stack"><button class="btn btn-accent btn-block" id="signup">アカウントを作って参加</button><button class="btn btn-block" id="login">ログインして参加</button></div>'));
+      if (!loggedIn) {
+        $('#signup').onclick = function () { doLogin('signup'); };
+        $('#login').onclick = function () { doLogin('login'); };
+        return;
+      }
+      $('#join').onclick = function () {
+        this.disabled = true;
+        call('joinWithInvite', code).then(function (r) {
+          if (!r.ok) { $('#msg').textContent = r.reason; $('#join').disabled = false; return; }
+          S.skipQuery = true;
+          return call('getMyCommunityStatus').then(function (me) {
+            S.me = me; toast('参加しました');
+            if (!me.profileDone) { S.afterSetupSlug = r.slug; return viewProfile(true); }
+            call('openChat', r.slug);
+          });
+        }).catch(function (e) { $('#msg').textContent = errMsg(e); $('#join').disabled = false; });
+      };
+    }).catch(fail);
+  }
+
+  /* ---------- 申し込み(会場QRなど) ---------- */
+  function viewApply() {
+    frame('<section class="hero"><h1>コミュニティに参加する</h1><p>申し込むと、管理者が確認してから使えるようになります。メンバーから招待リンクをもらった場合は、そのリンクから入ると確認なしで参加できます。</p></section>' +
+      '<div class="card stack">' +
+      '<label class="field"><span>メインの楽器</span><select id="inst">' + INSTRUMENTS.map(function (i) { return '<option>' + i + '</option>'; }).join('') + '</select></label>' +
+      '<label class="field"><span>ひとこと(任意)</span><textarea id="note" placeholder="例:12月のセッション会で知りました"></textarea></label>' +
+      '<button class="btn btn-accent" id="apply">申し込む</button><p class="msg" id="msg"></p></div>');
+    $('#apply').onclick = function () {
+      this.disabled = true;
+      call('applyToCommunity', $('#inst').value, $('#note').value).then(function (r) {
+        if (!r.ok) { $('#msg').textContent = r.reason; $('#apply').disabled = false; return; }
+        S.me.status = r.status; route();
+      }).catch(function (e) { $('#msg').textContent = errMsg(e); $('#apply').disabled = false; });
+    };
+  }
+  function viewPending() {
+    frame('<div class="card"><span class="tag tag-warn">承認待ち</span><h2>申し込みを受け付けました</h2><p class="small">管理者が確認したら使えるようになります。しばらくしてから、もう一度開いてください。</p><button class="btn" id="reload">状態を確認する</button></div>');
+    $('#reload').onclick = boot;
+  }
+
+  /* ---------- ホーム ---------- */
+  function viewHome() {
+    loading();
+    call('listMyRooms').then(function (r) {
+      var me = S.me;
+      frame('<div class="row" style="justify-content:space-between"><h1>こんにちは、' + esc(me.nickname || '') + 'さん</h1>' +
+        '<a class="btn btn-accent" href="#/new">＋ 新しく立ち上げる</a></div>' +
+        '<div class="sec-head"><h2>自分が立ち上げたプロジェクト</h2><span class="small muted">' + r.owned.length + '件</span></div>' +
+        (r.owned.length ? r.owned.map(card).join('') : '<div class="empty">まだありません。「＋ 新しく立ち上げる」から始められます。</div>') +
+        '<div class="sec-head"><h2>進行中のプロジェクト</h2><span class="small muted">' + r.joined.length + '件</span></div>' +
+        (r.joined.length ? r.joined.map(card).join('') : '<div class="empty">仲間に誘われると、ここに並びます。</div>'), 'home');
+      bindCards(r.owned.concat(r.joined));
+    }).catch(fail);
+  }
+  function card(c) {
+    var status = '';
+    if (c.nextEventId) {
+      status = c.myRsvp ? '<span class="tag tag-good">あなた:' + esc(c.myRsvp) + '</span>' : '<span class="tag tag-warn">出欠 未回答</span>';
+      if (c.waiting) status += ' <span class="small muted">未回答 ' + c.waiting + '人</span>';
+    }
+    return '<article class="card pcard" data-id="' + esc(c._id) + '">' +
+      '<div class="row"><span class="tag tag-gray">' + esc(c.presetName) + '</span><span class="xsmall muted">' + c.memberCount + '人</span></div>' +
+      '<h3>' + esc(c.name) + '</h3>' +
+      '<p class="next">' + (c.nextEventId ? '次の予定:' + esc(fmt(c.nextStart)) + (c.nextPlace ? ' ・ ' + esc(c.nextPlace) : '') : '<span class="muted">予定はまだありません</span>') + '</p>' +
+      (status ? '<div class="row">' + status + '</div>' : '') +
+      (c.missing && c.missing.length ? '<p class="missing">' + c.missing.map(esc).join('・') + ' 募集中</p>' : '') +
+      '<div class="actions">' +
+      '<button class="btn btn-sm btn-dark" data-act="chat">チャットを開く</button>' +
+      (c.nextEventId ? '<a class="btn btn-sm" href="#/event/' + esc(c.nextEventId) + '">出欠</a>' : '') +
+      '<a class="btn btn-sm" href="#/add/' + esc(c._id) + '">＋ 予定</a>' +
+      '<button class="btn btn-sm" data-act="invite">仲間に誘う</button>' +
+      (c.owned ? '<button class="btn btn-sm btn-danger" data-act="delete">削除</button>' : '') +
+      '</div></article>';
+  }
+  function bindCards(cards) {
+    var byId = {}; cards.forEach(function (c) { byId[c._id] = c; });
+    $$('.pcard').forEach(function (el) {
+      var c = byId[el.dataset.id];
+      $$('[data-act]', el).forEach(function (b) {
+        b.onclick = function () {
+          if (b.dataset.act === 'chat') call('openChat', c.slug).catch(function (e) { toast(errMsg(e)); });
+          if (b.dataset.act === 'invite') inviteModal(c);
+          if (b.dataset.act === 'delete') deleteRoomModal(c);
+        };
+      });
+    });
+  }
+
+  function modal(html) {
+    var bg = document.createElement('div'); bg.className = 'modal-bg';
+    bg.innerHTML = '<div class="modal" role="dialog" aria-modal="true">' + html + '</div>';
+    bg.addEventListener('click', function (e) { if (e.target === bg) bg.remove(); });
+    document.body.appendChild(bg);
+    var close = bg.querySelector('[data-close]'); if (close) close.onclick = function () { bg.remove(); };
+    return bg;
+  }
+  function inviteModal(c) {
+    var m = modal('<h2>仲間に誘う</h2><p class="small">「' + esc(c.name) + '」の招待リンクです。LINEなどで送ってください。リンクから入った人は、確認なしで参加できます(7日間有効)。</p><div class="loading">リンクを作っています…</div><button class="btn" data-close>閉じる</button>');
+    call('createInviteLink', c._id).then(function (r) {
+      var url = link('/community?join=' + r.code);
+      m.querySelector('.loading').outerHTML =
+        (window.qrSvg ? '<div class="qr">' + window.qrSvg(url, '招待リンクのQRコード') + '</div>' : '') +
+        '<input type="text" readonly value="' + esc(url) + '" aria-label="招待リンク"><button class="btn btn-accent" id="copyLink">リンクをコピー</button>';
+      m.querySelector('#copyLink').onclick = function () { call('copy', url).then(function () { toast('コピーしました'); }); };
+    }).catch(function (e) { m.querySelector('.loading').textContent = errMsg(e); });
+  }
+  function deleteRoomModal(c) {
+    var m = modal('<h2>ルームを削除</h2><p class="small">チャット・予定・出欠もすべて消え、元に戻せません。消す場合は、ルーム名「<b>' + esc(c.name) + '</b>」を入力してください。</p>' +
+      '<input type="text" id="confirmName" aria-label="ルーム名"><button class="btn btn-danger armed" id="doDelete" disabled>削除する</button><p class="msg" id="dmsg"></p><button class="btn" data-close>やめる</button>');
+    var input = m.querySelector('#confirmName'), btn = m.querySelector('#doDelete');
+    input.oninput = function () { btn.disabled = input.value.trim() !== c.name; };
+    btn.onclick = function () {
+      btn.disabled = true;
+      call('deleteRoom', c._id, '').then(function () { m.remove(); toast('削除しました'); viewHome(); })
+        .catch(function (e) { m.querySelector('#dmsg').textContent = errMsg(e); });
+    };
+  }
+
+  /* ---------- プロジェクトを始める ---------- */
+  function viewNew() {
+    var start = function (presets) {
+      S.presets = presets;
+      frame('<h1>プロジェクトを始める</h1>' +
+        '<div class="card stack">' +
+        '<fieldset class="field"><legend>何をやる?</legend><div class="chips" id="presets">' + presets.map(function (p, i) {
+          return '<button type="button" class="chip' + (i === 0 ? ' on' : '') + '" data-v="' + esc(p.value) + '">' + esc(p.label) + '</button>';
+        }).join('') + '</div><small>出欠の選択肢やメモのひな形が、選んだものに合わせて入ります。</small></fieldset>' +
+        '<label class="field"><span>ルームの名前</span><input type="text" id="name" placeholder="例:1月のジャムセッション"><small>空のままなら、上で選んだ名前になります。</small></label>' +
+        '<fieldset class="field"><legend>だれが見られる?</legend><div class="chips" id="vis">' +
+        '<button type="button" class="chip on" data-v="PRIVATE">招待した人だけ</button><button type="button" class="chip" data-v="PUBLIC">コミュニティ全員</button></div></fieldset>' +
+        '</div><div class="card stack"><h2>最初の予定(あとからでもOK)</h2>' + whenFields('n') +
+        '<label class="field"><span>場所</span><input type="text" id="place" placeholder="例:Drum Lab. スタジオA"></label>' +
+        '<small class="muted xsmall">出欠の締切は、予定の3日前に自動で設定されます。</small></div>' +
+        '<button class="btn btn-accent btn-block" id="create">ルームを作る</button><p class="msg" id="msg"></p>', 'plus');
+      ['#presets', '#vis'].forEach(function (sel) {
+        $$(sel + ' .chip').forEach(function (b) { b.onclick = function () { $$(sel + ' .chip').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); }; });
+      });
+      $('#create').onclick = function () {
+        var btn = this; btn.disabled = true; $('#msg').className = 'msg ok'; $('#msg').textContent = '作成しています…';
+        call('createRoomFromPreset', $('#presets .on').dataset.v, $('#name').value.trim(), $('#vis .on').dataset.v, readWhen('n'), $('#place').value.trim())
+          .then(function (r) {
+            frame('<div class="card"><span class="tag tag-good">作成しました</span><h2>ルームができました</h2><p class="small">次は「仲間に誘う」で招待リンクを送りましょう。</p>' +
+              '<div class="row"><button class="btn btn-dark" id="chat">チャットを開く</button><a class="btn" href="#/home">ホームへ</a></div></div>', 'plus');
+            $('#chat').onclick = function () { call('openChat', r.slug); };
+          })
+          .catch(function (e) { $('#msg').className = 'msg'; $('#msg').textContent = errMsg(e); btn.disabled = false; });
+      };
+    };
+    if (S.presets) return start(S.presets);
+    loading(); call('listPresets').then(start).catch(fail);
+  }
+
+  /* ---------- 予定を足す ---------- */
+  function viewAddEvent(roomId) {
+    frame('<h1>予定を足す</h1><div class="card stack">' +
+      '<label class="field"><span>タイトル</span><input type="text" id="title" placeholder="空のままならルーム名"></label>' + whenFields('a') +
+      '<label class="field"><span>場所</span><input type="text" id="place"></label>' +
+      '<fieldset class="field"><legend>出欠の締切</legend><div class="chips" id="dl">' +
+      '<button type="button" class="chip" data-v="1">前日</button><button type="button" class="chip on" data-v="3">3日前</button><button type="button" class="chip" data-v="7">1週間前</button></div></fieldset>' +
+      '<button class="btn btn-accent" id="add">予定を追加</button><p class="msg" id="msg"></p></div><a class="btn" href="#/home">戻る</a>', 'home');
+    $$('#dl .chip').forEach(function (b) { b.onclick = function () { $$('#dl .chip').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); }; });
+    $('#add').onclick = function () {
+      var start = readWhen('a');
+      if (!start) { $('#msg').textContent = '日付を選んでください'; return; }
+      var btn = this; btn.disabled = true;
+      call('addRoomEvent', roomId, $('#title').value.trim(), start, $('#place').value.trim(), Number($('#dl .on').dataset.v))
+        .then(function (ev) { toast('予定を追加しました'); go('#/event/' + ev._id); })
+        .catch(function (e) { $('#msg').textContent = errMsg(e); btn.disabled = false; });
+    };
+  }
+
+  /* ---------- イベントと出欠 ---------- */
+  function viewEvent(id) {
+    loading();
+    call('getEventDetail', id).then(function (ev) {
+      if (!ev) return frame('<div class="card"><h2>このイベントは見られません</h2><p class="small muted">削除されたか、参加していないルームのイベントです。</p><a class="btn" href="#/home">ホームへ</a></div>', 'home');
+      var answer = ev.myAnswer;
+      var parts = ev.usesParts ? '<div class="parts">' + PARTS.map(function (p) {
+        return '<div class="part' + (ev.counts[p] ? '' : ' zero') + '"><span class="xsmall">' + p + '</span><b>' + ev.counts[p] + '</b></div>';
+      }).join('') + '</div>' + (ev.missing.length ? '<p class="missing">' + ev.missing.join('・') + ' 募集中</p>' : '') : '';
+      frame('<div class="card"><span class="xsmall muted">' + esc(ev.roomName) + '</span><h1>' + esc(ev.title) + '</h1>' +
+        '<p>' + esc(fmt(ev.start)) + (ev.place ? ' ・ ' + esc(ev.place) : '') + '</p>' +
+        '<p class="small muted">出欠の締切:' + esc(fmt(ev.deadline)) + ' ・ 回答 ' + ev.answeredCount + '人</p>' + parts +
+        '<div class="row"><button class="btn btn-sm btn-dark" id="chat">ルームのチャットへ</button></div></div>' +
+        (ev.isMember ? '<div class="card stack"><h2>出欠を答える</h2><div class="chips" id="ans">' + ev.options.map(function (o, i) {
+          return '<button type="button" class="chip' + (answer === i ? ' on' : '') + '" data-v="' + i + '">' + esc(o) + '</button>';
+        }).join('') + '</div>' +
+        (ev.usesParts ? '<label class="field"><span>パート</span><select id="part"><option value="">選ぶ</option>' + PARTS.map(function (p) { return '<option' + (ev.myPart === p ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></label>' : '') +
+        '<label class="field"><span>コメント(任意)</span><input type="text" id="comment" placeholder="例:30分遅れます"></label>' +
+        '<button class="btn btn-accent" id="send">' + (answer == null ? '回答する' : '回答を変える') + '</button><p class="msg" id="msg"></p></div>'
+          : '<div class="empty">このルームのメンバーになると、出欠を答えられます。</div>') +
+        (ev.canDelete ? '<button class="btn btn-danger" id="del">このイベントを削除</button>' : '') +
+        '<a class="btn" href="#/home">ホームへ</a>', 'home');
+      $('#chat').onclick = function () { call('openChat', ev.slug); };
+      if (ev.isMember) {
+        $$('#ans .chip').forEach(function (b) { b.onclick = function () { $$('#ans .chip').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); }; });
+        $('#send').onclick = function () {
+          var on = $('#ans .on');
+          if (!on) { $('#msg').textContent = 'どれかを選んでください'; return; }
+          var part = $('#part') ? $('#part').value : '';
+          if (ev.usesParts && on.dataset.v === '0' && !part) { $('#msg').textContent = 'パートを選んでください'; return; }
+          var btn = this; btn.disabled = true;
+          call('answerRsvp', id, Number(on.dataset.v), part, $('#comment').value.trim())
+            .then(function () { toast('回答しました'); viewEvent(id); })
+            .catch(function (e) { $('#msg').textContent = errMsg(e); btn.disabled = false; });
+        };
+      }
+      if (ev.canDelete) twoTap($('#del'), 'もう一度押すと削除', function () {
+        call('deleteRoomEvent', id, '').then(function () { toast('削除しました'); go('#/home'); }).catch(function (e) { toast(errMsg(e)); });
+      });
+    }).catch(fail);
+  }
+
+  /* ---------- プロフィール(初回設定と編集) ---------- */
+  function viewProfile(first) {
+    loading();
+    call('getMyProfile').then(function (p) {
+      var genres = p.genres || [];
+      var photo = p.photo || '';
+      var opts = function (list, val, blank) { return (blank ? '<option value="">' + blank + '</option>' : '') + list.map(function (x) { return '<option' + (val === x ? ' selected' : '') + '>' + x + '</option>'; }).join(''); };
+      frame((first ? '<section class="hero"><h1>ようこそ!</h1><p>最初にプロフィールを作りましょう。あとからいつでも変えられます。</p></section>' : '<h1>プロフィール</h1>') +
+        '<div class="card stack">' +
+        '<div class="row"><span id="ph">' + avatar({ photo: photo, nickname: p.nickname }, 'avatar-lg') + '</span>' +
+        '<label class="btn btn-sm">写真を選ぶ<input type="file" id="photo" accept="image/*" hidden></label>' +
+        '<button class="btn btn-sm" id="rmPhoto"' + (photo ? '' : ' hidden') + '>写真を外す</button></div>' +
+        '<label class="field"><span>呼び名</span><input type="text" id="nickname" value="' + esc(p.nickname) + '" maxlength="20"></label>' +
+        '<div class="when" style="grid-template-columns:1fr 1fr">' +
+        '<label class="field"><span>メインパート</span><select id="main">' + opts(INSTRUMENTS, p.main, '選ぶ') + '</select></label>' +
+        '<label class="field"><span>サブパート(任意)</span><select id="sub">' + opts(INSTRUMENTS, p.sub, 'なし') + '</select></label></div>' +
+        '<fieldset class="field"><legend>経験</legend><div class="chips" id="level">' + LEVELS.map(function (l) { return '<button type="button" class="chip' + (p.level === l ? ' on' : '') + '" data-v="' + l + '">' + l + '</button>'; }).join('') + '</div></fieldset>' +
+        '<fieldset class="field"><legend>好きなジャンル(いくつでも)</legend><div class="chips">' + GENRES.map(function (g) {
+          return '<label class="check"><input type="checkbox" name="genres" value="' + esc(g) + '"' + (genres.indexOf(g) >= 0 ? ' checked' : '') + '> ' + esc(g) + '</label>';
+        }).join('') + '</div></fieldset>' +
+        '<label class="field"><span>好きなアーティスト</span><input type="text" id="artists" value="' + esc(p.artists) + '" placeholder="カンマ区切りで"></label>' +
+        '<label class="field"><span>やってみたい曲</span><input type="text" id="songs" value="' + esc(p.wantSongs) + '"></label>' +
+        '<label class="field"><span>ひとこと</span><textarea id="bio">' + esc(p.bio) + '</textarea></label>' +
+        '<button class="btn btn-accent" id="save">' + (first ? 'はじめる' : '保存する') + '</button><p class="msg" id="msg"></p></div>', first ? '' : 'user');
+
+      $$('#level .chip').forEach(function (b) { b.onclick = function () { $$('#level .chip').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); }; });
+      function showPhoto() { $('#ph').innerHTML = avatar({ photo: photo, nickname: $('#nickname').value }, 'avatar-lg'); $('#rmPhoto').hidden = !photo; }
+      $('#photo').onchange = function () {
+        var f = this.files[0]; if (!f) return;
+        resizeImage(f, 240).then(function (url) { photo = url; showPhoto(); }).catch(function () { toast('この画像は読み込めませんでした'); });
+      };
+      $('#rmPhoto').onclick = function () { photo = ''; showPhoto(); };
+      $('#save').onclick = function () {
+        var nick = $('#nickname').value.trim();
+        if (!nick) { $('#msg').textContent = '呼び名を入れてください'; return; }
+        if (!$('#main').value) { $('#msg').textContent = 'メインパートを選んでください'; return; }
+        var lv = $('#level .on');
+        var data = {
+          nickname: nick, main: $('#main').value, sub: $('#sub').value, level: lv ? lv.dataset.v : '',
+          genres: $$('input[name=genres]:checked').map(function (x) { return x.value; }),
+          artists: $('#artists').value.trim(), wantSongs: $('#songs').value.trim(), bio: $('#bio').value.trim(), photo: photo
+        };
+        var btn = this; btn.disabled = true;
+        call('saveMyProfile', data).then(function () {
+          S.me.nickname = nick; S.me.photo = photo; S.me.profileDone = true;
+          if (first && S.afterSetupSlug) { var slug = S.afterSetupSlug; S.afterSetupSlug = null; return call('openChat', slug); }
+          toast('保存しました'); go('#/home');
+        }).catch(function (e) { $('#msg').textContent = errMsg(e); btn.disabled = false; });
+      };
+    }).catch(fail);
+  }
+  function resizeImage(file, size) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function () {
+        var s = Math.min(img.width, img.height), c = document.createElement('canvas');
+        c.width = c.height = size;
+        c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+        URL.revokeObjectURL(url); resolve(c.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = reject; img.src = url;
+    });
+  }
+
+  /* ---------- 管理 ---------- */
+  function viewAdmin(tab) {
+    var tabs = [['pending', '承認待ち'], ['members', 'メンバー'], ['rooms', 'ルーム'], ['log', '対応の記録'], ['qr', '会場QR']];
+    var head = '<h1>管理</h1><div class="tabs no-print" role="tablist">' + tabs.map(function (t) {
+      return '<button role="tab" data-t="' + t[0] + '"' + (t[0] === tab ? ' class="on" aria-selected="true"' : '') + '>' + t[1] + '</button>';
+    }).join('') + '</div>';
+    var reasonBox = '<div class="card stack no-print"><h2>退会・削除の理由</h2>' +
+      '<label class="field"><span>理由</span><select id="reason">' + REASONS.map(function (r) { return '<option>' + r + '</option>'; }).join('') + '</select></label>' +
+      '<label class="field"><span>メモ(記録に残る)</span><input type="text" id="note"></label>' +
+      (tab === 'members' ? '<label class="row small"><input type="checkbox" id="block"> Wixでもブロックする(レッスンの購入もできなくなります。悪質な場合だけ)</label>' : '') + '</div>';
+    var reason = function () { return $('#reason').value + ($('#note').value.trim() ? ' / ' + $('#note').value.trim() : ''); };
+    var show = function (body) {
+      frame(head + body, 'shield');
+      $$('.tabs button').forEach(function (b) { b.onclick = function () { go('#/admin/' + b.dataset.t); }; });
+    };
+    loading();
+
+    if (tab === 'pending') return call('listPending').then(function (list) {
+      show('<div class="card">' + (list.length ? list.map(function (p) {
+        return '<div class="list-row"><div class="grow"><b>' + esc(p.nickname || '(名前なし)') + '</b> <span class="small muted">' + esc(p.main || '') + '</span><div class="small">' + esc(p.applyNote || '') + '</div></div>' +
+          '<button class="btn btn-sm btn-accent" data-id="' + esc(p.memberId) + '">承認</button></div>';
+      }).join('') : '<p class="muted small">承認待ちの人はいません。</p>') + '</div>');
+      $$('[data-id]').forEach(function (b) {
+        b.onclick = function () { b.disabled = true; call('approveApplicant', b.dataset.id).then(function () { toast('承認しました'); viewAdmin('pending'); }).catch(function (e) { toast(errMsg(e)); b.disabled = false; }); };
+      });
+    }).catch(fail);
+
+    if (tab === 'members') return call('listMembers').then(function (list) {
+      var label = { active: ['参加中', 'tag-good'], pending: ['承認待ち', 'tag-warn'], removed: ['退会', 'tag-gray'] };
+      show(reasonBox + '<div class="card">' + list.map(function (p) {
+        var l = label[p.communityStatus] || [p.communityStatus, 'tag-gray'];
+        return '<div class="list-row"><div class="grow"><b>' + esc(p.nickname || '(名前なし)') + '</b> <span class="tag ' + l[1] + '">' + l[0] + '</span>' +
+          (p.role === 'admin' ? ' <span class="tag">管理者</span>' : p.role === 'drumlab' ? ' <span class="tag tag-gray">Drum Lab.生</span>' : '') +
+          '<div class="xsmall muted">' + (p.approvedBy === 'link' ? '招待リンクで参加' : p.approvedBy ? '管理者が承認' : '') + '</div></div>' +
+          (p.communityStatus !== 'removed' && p.role !== 'admin' ? '<button class="btn btn-sm btn-danger" data-id="' + esc(p.memberId) + '">退会させる</button>' : '') + '</div>';
+      }).join('') + '</div>');
+      $$('[data-id]').forEach(function (b) {
+        twoTap(b, 'もう一度押すと退会', function () {
+          call('removeMember', b.dataset.id, $('#reason').value, $('#note').value.trim(), $('#block').checked)
+            .then(function () { toast('退会させました'); viewAdmin('members'); }).catch(function (e) { toast(errMsg(e)); b.disabled = false; });
+        });
+      });
+    }).catch(fail);
+
+    if (tab === 'rooms') return call('listAllRooms').then(function (list) {
+      show(reasonBox + '<div class="card">' + (list.length ? list.map(function (r) {
+        return '<div class="list-row"><div class="grow"><b>' + esc(r.name) + '</b> <span class="small muted">' + r.memberCount + '人 ・ ' + (r.visibility === 'PUBLIC' ? '全員に公開' : '招待した人だけ') + '</span></div>' +
+          '<button class="btn btn-sm btn-danger" data-id="' + esc(r._id) + '">削除</button></div>';
+      }).join('') : '<p class="muted small">ルームはまだありません。</p>') + '</div>');
+      $$('[data-id]').forEach(function (b) {
+        twoTap(b, 'もう一度押すと削除', function () {
+          call('deleteRoom', b.dataset.id, reason()).then(function () { toast('削除しました'); viewAdmin('rooms'); }).catch(function (e) { toast(errMsg(e)); b.disabled = false; });
+        });
+      });
+    }).catch(fail);
+
+    if (tab === 'log') return call('listModLog').then(function (list) {
+      var names = { 'approve-member': '承認', 'remove-member': '退会', 'delete-room': 'ルーム削除', 'delete-event': 'イベント削除' };
+      show('<div class="card">' + (list.length ? list.map(function (l) {
+        return '<div class="list-row"><div class="grow"><span class="xsmall muted">' + esc(fmt(l.date)) + '</span> <b>' + esc(names[l.action] || l.action) + '</b><div class="small">' + esc(l.detail) + '</div></div></div>';
+      }).join('') : '<p class="muted small">記録はまだありません。</p>') + '</div>');
+    }).catch(fail);
+
+    // 会場QR
+    var url = link('/community?apply=1');
+    show('<p class="small muted no-print">セッション会の会場などに貼るポスターです。ここから申し込んだ人は「承認待ち」に並びます。</p>' +
+      '<div class="poster"><h1>Player Lab Community</h1><p>地元のプレイヤーのコミュニティ。<br>スマホで読み取って参加を申し込めます。</p>' +
+      (window.qrSvg ? '<div class="qr">' + window.qrSvg(url, '参加申し込みのQRコード') + '</div>' : '') +
+      '<p class="xsmall muted">' + esc(url) + '</p></div><button class="btn btn-dark no-print" id="print">印刷する</button>');
+    $('#print').onclick = function () { window.print(); };
+  }
+
+  boot();
+})();

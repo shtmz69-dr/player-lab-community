@@ -45,7 +45,7 @@ async function ensureProfile(me) {
 export const getMyCommunityStatus = webMethod(Permissions.SiteMember, async () => {
   const me = await currentMember.getMember();
   const p = await ensureProfile(me);
-  return { status: p.communityStatus, role: p.role, profileDone: !!p.profileDone, nickname: p.nickname };
+  return { status: p.communityStatus, role: p.role, profileDone: !!p.profileDone, nickname: p.nickname, photo: p.photo || '' };
 });
 
 // 自分のプロフィールを読む/保存する(初回設定とプロフィール編集)
@@ -57,7 +57,8 @@ export const getMyProfile = webMethod(Permissions.SiteMember, async () => {
 export const saveMyProfile = webMethod(Permissions.SiteMember, async (data) => {
   const me = await currentMember.getMember();
   const p = await ensureProfile(me);
-  const allowed = ['nickname', 'main', 'sub', 'level', 'genres', 'artists', 'wantSongs', 'bio'];
+  const allowed = ['nickname', 'main', 'sub', 'level', 'genres', 'artists', 'wantSongs', 'bio', 'photo'];
+  if (data.photo && (String(data.photo).indexOf('data:image/') !== 0 || data.photo.length > 200000)) throw new Error('写真が大きすぎます');
   allowed.forEach((k) => { if (data[k] !== undefined) p[k] = data[k]; });
   p.profileDone = true;
   return wixData.update('MusicProfile', p, SUPPRESS);

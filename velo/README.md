@@ -30,7 +30,7 @@ Wixエディタ左の「コード」パネルには、置き場所が3つあり�
 
 | 置き場所 | 何を書くか | このフォルダのファイル |
 | --- | --- | --- |
-| **ページコード**(各ページの下に出るコード欄) | 画面の動き:ボタンを押したら何をするか、表示の切り替え | `pages/*.js` |
+| **ページコード**(各ページの下に出るコード欄) | 埋め込みの画面とバックエンドの橋渡し | `pages/community.js` |
 | **バックエンド**(`backend/` フォルダ) | 参加・承認・グループ操作など、ブラウザに任せてはいけない処理 | `backend/*.js` |
 | **パブリック**(`public/` フォルダ) | 複数のページで使う画面用の共通部品 | (まだなし) |
 
@@ -52,17 +52,16 @@ Wixエディタ左の「コード」パネルには、置き場所が3つあり�
 | `backend/rsvp.web.js` | イベントの詳細とパート別の出欠 | `getEventDetail` `answerRsvp` |
 | `backend/moderation.web.js` | メンバー一覧、退会処分、対応の記録 | `listMembers` `removeMember` `listModLog` |
 
-ページ(7ページ):
+ページ(Wixに作るのは1ページだけ):
 
-| ページ | コード | 役割 |
-| --- | --- | --- |
-| `/community` | `pages/community.js` | ホーム(立ち上げた/進行中のプロジェクト) |
-| `/new-project` | `pages/new-project.js` | プロジェクトを始める |
-| `/event` | `pages/event.js` | イベントと出欠(`/event?id=...`) |
-| `/join` | `pages/join.js` | 招待リンクの着地(`/join?code=...`) |
-| `/apply` | `pages/apply.js` | 参加の申し込み(会場QRの行き先) |
-| `/welcome-setup` | `pages/welcome-setup.js` | 音楽プロフィールの初回設定・編集 |
-| `/community-admin` | `pages/community-admin.js` | 管理者の画面 |
+| ページ | 置くもの | コード | 役割 |
+| --- | --- | --- | --- |
+| `/community`(メニューから開く) | HTML埋め込み 1つ(ID: `app`)。中身は `wix/embed.html` | `pages/community.js` | 画面はすべて埋め込みの中(GitHub Pages の `wix/app.js`)。ページコードは埋め込みとバックエンドの橋渡しだけ |
+
+- 招待リンク:`/community?join=コード`(確認なしで参加)
+- 会場QR:`/community?apply=1`(申し込み → 管理者が承認)
+- ホーム・立ち上げ・出欠・予定の追加・プロフィール・管理は、埋め込みの中で切り替わる
+- `wix/dev.html` は、Wixの代わりに仮のデータで答えるテスト用ページ
 
 チャットは、Wix Groups のグループページ(`/group/...`)をそのまま使います。
 
