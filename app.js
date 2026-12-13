@@ -481,7 +481,8 @@
       (member && r.visibility !== 'admin' ? '<button class="btn" data-invite-room="' + esc(r.id) + '">仲間を誘う</button>' : '') +
       (canJoinPublic(r) ? '<button class="btn btn-accent" data-join="' + esc(r.id) + '">このルームに参加</button>' : '') +
       (r.visibility === 'admin' ? '<button class="btn" data-mute="' + esc(r.id) + '">' + (r.muted.indexOf(db.currentUserId) >= 0 ? '通知をオンにする' : '通知をオフにする') + '</button>' : '') +
-      (member && r.visibility !== 'admin' ? '<button class="btn" data-leave="' + esc(r.id) + '">退出</button>' : '') +
+      (member && r.visibility !== 'admin' && r.ownerId !== db.currentUserId ? '<button class="btn" data-leave="' + esc(r.id) + '">退出</button>' : '') +
+      (canDeleteRoom(r) ? '<button class="btn btn-danger-outline" data-del-room="' + esc(r.id) + '">ルームを削除</button>' : '') +
       '</div></div>' +
       (!member && isAdmin() ? '<p class="admin-view">管理者として閲覧しています(このルームのメンバーではありません)</p>' : '');
     var tabs = [['chat', 'チャット'], ['events', 'イベント'], ['memo', 'メモ'], ['members', 'メンバー']];
@@ -677,7 +678,7 @@
       '<section class="stack"><h2>ルーム</h2><div class="card table-wrap" style="padding:0"><table><thead><tr><th>ルーム</th><th>公開範囲</th><th>メンバー</th><th>作成者</th><th></th></tr></thead><tbody>' +
       db.rooms.map(function (r) {
         return '<tr><td><a href="#/room/' + esc(r.id) + '">' + esc(r.name) + '</a>' + (r.hidden ? ' <span class="tag">非表示中</span>' : '') + '</td><td>' + VIS_LABEL[r.visibility] + '</td><td>' + roomMembers(r).length + '人</td><td>' + esc((userById(r.ownerId) || {}).name) + '</td><td>' +
-          (r.visibility === 'admin' ? '' : '<button class="btn btn-sm" data-hide="' + esc(r.id) + '">' + (r.hidden ? '表示する' : '非表示にする') + '</button>') + '</td></tr>';
+          (r.visibility === 'admin' ? '' : '<button class="btn btn-sm btn-danger-outline" data-del-room="' + esc(r.id) + '">削除</button> <button class="btn btn-sm" data-hide="' + esc(r.id) + '">' + (r.hidden ? '表示する' : '非表示にする') + '</button>') + '</td></tr>';
       }).join('') + '</tbody></table></div></section>' +
       '<section class="stack"><h2>イベント</h2><p class="small muted">問題のあるイベントは、ここから削除できます。削除するとルームのチャットに理由が表示されます。</p>' +
       (db.events.length ? '<div class="card table-wrap" style="padding:0"><table><thead><tr><th>イベント</th><th>ルーム</th><th>日時</th><th>回答</th><th></th></tr></thead><tbody>' +
@@ -694,7 +695,7 @@
         return '<tr><td>' + esc(u.name) + extra + '</td><td>' + roleLabel(u) + '</td><td>' + esc(u.main) + '</td><td>' + st + '</td><td>' + act + '</td></tr>';
       }).join('') + '</tbody></table></div></section>' +
       '<section class="stack"><h2>対応の記録</h2>' + ((db.modLog || []).length ? '<div class="list">' + db.modLog.slice(0, 30).map(function (l) {
-        var label = { 'remove-member': '退会', 'delete-event': 'イベント削除', 'hide-message': '投稿を非表示', 'show-message': '投稿を元に戻す' }[l.action] || l.action;
+        var label = { 'remove-member': '退会', 'delete-room': 'ルーム削除', 'delete-event': 'イベント削除', 'hide-message': '投稿を非表示', 'show-message': '投稿を元に戻す' }[l.action] || l.action;
         var who = l.targetId ? (userById(l.targetId) || {}).name || '' : '';
         return '<div class="list-row"><span class="tag">' + esc(label) + '</span><span class="grow"><span class="small bold ellipsis">' + esc((who ? who + ' ・ ' : '') + (l.detail || '')) + '</span><span class="xsmall muted">' + fmtDate(l.ts) + ' ・ ' + esc((userById(l.by) || {}).name || '') + '</span></span></div>';
       }).join('') + '</div>' : '<p class="empty">まだ記録はありません</p>') + '</section>' +
@@ -1129,6 +1130,40 @@
 
   // ---------- 削除と管理者の対応 ----------
   var REMOVE_REASONS = ['荒らし・迷惑な投稿', '規約違反', '本人の希望', 'その他'];
+  function canDeleteRoom(r) { return r && r.visibility !== 'admin' && (isAdmin() || r.ownerId === db.currentUserId); }
+  function deleteRoomModal(roomId) {
+    var r = roomById(roomId); if (!canDeleteRoom(r)) return;
+    var nMembers = roomMembers(r).length, nMsgs = db.messages.filter(function (m) { return m.roomId === r.id; }).length, nEvents = db.events.filter(function (e) { return e.roomId === r.id; }).length;
+    var asAdmin = r.ownerId !== db.currentUserId;
+    openModal('<h2>ルームを削除しますか?</h2><p class="small"><b>' + esc(r.name) + '</b> を削除します。メンバー ' + nMembers + '人、チャット ' + nMsgs + '件、イベント ' + nEvents + '件がすべて消え、元に戻せません。</p>' +
+      '<form class="stack" id="delRoomForm" data-room="' + esc(r.id) + '">' +
+      (asAdmin ? '<label class="field"><span>削除の理由(作成者とメンバーに届きます)</span><input type="text" name="reason" placeholder="例: 規約に合わない内容だったため"></label>' : '') +
+      '<label class="field"><span>確認のため、ルームの名前を入力してください</span><input type="text" name="confirm" required autocomplete="off" placeholder="' + esc(r.name) + '"></label>' +
+      '<div class="row"><button class="btn btn-danger" type="submit">削除する</button><button class="btn" type="button" data-close-modal>やめる</button></div></form>');
+  }
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest('button'); if (el && el.dataset.delRoom) deleteRoomModal(el.dataset.delRoom);
+  });
+  document.addEventListener('submit', function (ev) {
+    var f = ev.target; if (f.id !== 'delRoomForm') return;
+    ev.preventDefault();
+    var fd = new FormData(f), r = roomById(f.dataset.room); if (!r) return;
+    if (String(fd.get('confirm')).trim() !== r.name) { toast('ルームの名前が一致しません'); return; }
+    var asAdmin = r.ownerId !== db.currentUserId, reason = String(fd.get('reason') || '').trim();
+    var evIds = db.events.filter(function (e) { return e.roomId === r.id; }).map(function (e) { return e.id; });
+    db.rsvps = db.rsvps.filter(function (x) { return evIds.indexOf(x.eventId) < 0; });
+    db.events = db.events.filter(function (e) { return e.roomId !== r.id; });
+    db.messages = db.messages.filter(function (m) { return m.roomId !== r.id; });
+    db.invites = db.invites.filter(function (i) { return i.roomId !== r.id; });
+    db.links = db.links.filter(function (l) { return l.roomId !== r.id; });
+    db.rooms = db.rooms.filter(function (x) { return x.id !== r.id; });
+    if (asAdmin) {
+      logAction({ action: 'delete-room', targetId: r.ownerId, detail: r.name + (reason ? ' 理由: ' + reason : '') });
+      systemMessage('r0', '管理者がルーム「' + r.name + '」を削除しました。' + (reason ? '理由: ' + reason : ''));
+    }
+    save(); closeModal(); toast('ルームを削除しました');
+    if (location.hash.indexOf('#/room/') === 0) location.hash = asAdmin ? '#/admin' : '#/'; else render();
+  });
   function canDeleteEvent(e) {
     var r = roomById(e.roomId);
     return isAdmin() || e.createdBy === db.currentUserId || (r && r.ownerId === db.currentUserId);
