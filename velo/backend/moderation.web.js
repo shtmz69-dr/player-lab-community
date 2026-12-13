@@ -10,8 +10,9 @@ import { isAdmin, logAction } from 'backend/helpers';
 
 const SUPPRESS = { suppressAuth: true };
 
-// 退会させる:全ルーム(グループ)から外す → ブロック(同じメールで再登録できない)→ 記録
-export const removeMember = webMethod(Permissions.SiteMember, async (targetId, targetEmail, reason, note) => {
+// 退会させる:全ルーム(グループ)から外す → コミュニティの状態を「退会」に → 必要ならブロック → 記録
+// ブロックするとサイト全体(レッスンの購入なども)に入れなくなるので、荒らしなど悪質な場合だけ blockSite を true にする
+export const removeMember = webMethod(Permissions.SiteMember, async (targetId, targetEmail, reason, note, blockSite) => {
   const me = await currentMember.getMember();
   if (!(await isAdmin(me._id))) throw new Error('管理者だけが使えます');
 
@@ -24,10 +25,10 @@ export const removeMember = webMethod(Permissions.SiteMember, async (targetId, t
     }
   }
   // メールアドレスは管理画面で選んだ会員のものを渡す
-  if (targetEmail) await authentication.blockByEmail(targetEmail);
+  if (blockSite && targetEmail) await authentication.blockByEmail(targetEmail);
 
   await wixData.query('MusicProfile').eq('memberId', targetId).find(SUPPRESS).then((res) => {
-    if (res.items[0]) return wixData.update('MusicProfile', Object.assign(res.items[0], { status: 'removed', removedReason: reason }), SUPPRESS);
+    if (res.items[0]) return wixData.update('MusicProfile', Object.assign(res.items[0], { communityStatus: 'removed', removedReason: reason }), SUPPRESS);
   });
   await logAction(me._id, 'remove-member', targetId, reason + (note ? ' / ' + note : ''));
   return { ok: true };
