@@ -516,7 +516,7 @@
       var ms = roomMembers(r).map(userById);
       body = '<div class="list">' + ms.map(function (u) {
         return '<div class="list-row">' + avatar(u) + '<span class="grow"><span class="bold small">' + esc(u.name) + (u.id === r.ownerId ? ' <span class="tag">作成者</span>' : '') + '</span><span class="ellipsis xsmall muted">' + esc(u.main) + '・' + roleLabel(u) + '</span></span></div>';
-      }).join('') + '</div>' + (r.visibility !== 'admin' && (r.ownerId === db.currentUserId || isAdmin()) ? '<div style="margin-top:14px"><button class="btn" data-link="' + esc(r.id) + '">招待リンクを作る(まだ登録していない仲間向け)</button></div>' : '');
+      }).join('') + '</div>' + (r.visibility !== 'admin' && (isMember(r) || isAdmin()) ? '<div style="margin-top:14px"><button class="btn" data-link="' + esc(r.id) + '">招待リンクを作る(まだ登録していない仲間向け)</button></div>' : '');
     }
     return head + tabsHtml + body;
   }
@@ -648,9 +648,27 @@
       '<p class="small muted">本番では、Drum Lab.生の練習記録(練習日数・最高BPMなど)をDrum Lab.アプリから読み込んで表示します。今後、ほかのアプリやサービスともここでつなげていく想定です。試作版ではまだつながっていません。</p></div>';
   }
 
+  function pagePoster() {
+    var applyUrl = location.href.split('#')[0] + '#/apply';
+    return '<div class="poster-actions no-print"><a class="back" href="#/admin">← 管理</a><button class="btn btn-accent" data-print>印刷する</button></div>' +
+      '<article class="poster"><div class="poster-head"><span class="brand-dot" aria-hidden="true"></span><span>Player Lab Community</span></div>' +
+      '<h1>地元の演奏者コミュニティに<br>参加しませんか?</h1>' +
+      '<p class="poster-lead">セッション会やバンドの募集、ライブの出欠まで。<br>地元で音楽をする人たちが集まる場所です。</p>' +
+      '<div class="poster-qr">' + (window.qrSvg ? window.qrSvg(applyUrl, '参加申し込みページのQRコード') : '') + '</div>' +
+      '<ol class="poster-steps"><li><b>読み取る</b>スマホのカメラでQRコードを読み取る</li><li><b>申し込む</b>名前・メール・担当楽器を入れる</li><li><b>参加する</b>確認ができたらメールでお知らせ</li></ol>' +
+      '<p class="poster-url">' + esc(applyUrl) + '</p></article>';
+  }
   function pageAdmin() {
     if (!isAdmin()) return backLink() + '<p class="empty">管理者だけが見られるページです。上の「表示ユーザー」で管理者に切り替えてください。</p>';
+    var pending = db.users.filter(function (u) { return u.status === 'pending'; }).length;
+    var applyUrl = location.href.split('#')[0] + '#/apply';
+    var roomsOpts = db.rooms.filter(function (r) { return r.visibility !== 'admin' && !r.hidden; }).map(function (r) { return '<option value="' + esc(r.id) + '">' + esc(r.name) + '</option>'; }).join('');
     return backLink() + '<h1 style="margin-bottom:16px">管理</h1><div class="stack-lg">' +
+      '<section class="stack"><h2>新しい人を迎える</h2><div class="grid-3 welcome-tools">' +
+      '<div class="card stack"><span class="tag tag-accent" style="align-self:flex-start">招待リンク</span><h3>メンバーが誘う</h3><p class="small muted">各ルームの「仲間を誘う」から、メンバーなら誰でもリンクとQRコードを作れます。リンクから来た人は<b>承認なし</b>ですぐ参加できます。</p></div>' +
+      '<div class="card stack"><span class="tag tag-dark" style="align-self:flex-start">会場のQRコード</span><h3>参加の申し込み</h3><div class="qr-mini">' + (window.qrSvg ? window.qrSvg(applyUrl, '参加申し込みページのQRコード') : '') + '</div><p class="small muted">セッション会やライブの会場に置きます。ここから来た人は<b>管理者が承認</b>します。</p><a class="btn btn-dark" href="#/poster">印刷用ページを開く</a></div>' +
+      '<div class="card stack"><span class="tag" style="align-self:flex-start">管理者から</span><h3>メールで招待</h3><form class="stack" id="adminInviteForm"><label class="field"><span>メールアドレス</span><input type="email" name="email" required placeholder="player@example.com"></label><label class="field"><span>入ってもらうルーム</span><select name="room">' + roomsOpts + '</select></label><button class="btn" type="submit">招待リンクを作る</button></form><p class="xsmall muted">本番では、Wixの「サイトに招待」でこのリンク入りのメールを送ります。</p></div>' +
+      '</div>' + (pending ? '<p class="small"><span class="chip chip-need">承認待ち ' + pending + '人</span> 下の「メンバー」で確認してください。</p>' : '') + '</section>' +
       '<section class="stack"><h2>ルーム</h2><div class="card table-wrap" style="padding:0"><table><thead><tr><th>ルーム</th><th>公開範囲</th><th>メンバー</th><th>作成者</th><th></th></tr></thead><tbody>' +
       db.rooms.map(function (r) {
         return '<tr><td><a href="#/room/' + esc(r.id) + '">' + esc(r.name) + '</a>' + (r.hidden ? ' <span class="tag">非表示中</span>' : '') + '</td><td>' + VIS_LABEL[r.visibility] + '</td><td>' + roomMembers(r).length + '人</td><td>' + esc((userById(r.ownerId) || {}).name) + '</td><td>' +
@@ -661,7 +679,7 @@
         var st = u.status === 'active' ? '利用中' : u.status === 'pending' ? '<span class="chip chip-need">承認待ち</span>' : '利用停止';
         var act = u.role === 'admin' ? '' : u.status === 'pending' ? '<button class="btn btn-sm btn-accent" data-approve="' + esc(u.id) + '">承認する</button>' :
           '<button class="btn btn-sm" data-suspend="' + esc(u.id) + '">' + (u.status === 'active' ? '利用停止' : '利用再開') + '</button>';
-        var extra = u.status === 'pending' ? '<div class="xsmall muted">' + (u.invitedRoom ? '招待: ' + esc((userById(u.invitedBy) || {}).name || '') + 'さん →「' + esc((roomById(u.invitedRoom) || {}).name || '') + '」' : '申し込み' + (u.applyNote ? ':' + esc(u.applyNote) : '')) + '</div>' : '';
+        var extra = u.approvedBy === 'link' ? '<div class="xsmall muted">招待リンクで自動承認(' + esc((userById(u.invitedBy) || {}).name || '') + 'さんの紹介)</div>' : u.status === 'pending' ? '<div class="xsmall muted">' + (u.invitedRoom ? '招待: ' + esc((userById(u.invitedBy) || {}).name || '') + 'さん →「' + esc((roomById(u.invitedRoom) || {}).name || '') + '」' : '申し込み' + (u.applyNote ? ':' + esc(u.applyNote) : '')) + '</div>' : '';
         return '<tr><td>' + esc(u.name) + extra + '</td><td>' + roleLabel(u) + '</td><td>' + esc(u.main) + '</td><td>' + st + '</td><td>' + act + '</td></tr>';
       }).join('') + '</tbody></table></div></section>' +
       '<section class="card stack"><h2 style="font-size:16px">管理者ルームに投稿する</h2><p class="small muted">全メンバーに届くお知らせです。「重要」を付けると、通知をオフにしている人にも届きます。</p><a class="btn btn-dark" style="align-self:flex-start" href="#/room/r0">Player Lab 本部を開く</a></section></div>';
@@ -690,7 +708,8 @@
   function inviteModal(roomId, presetUserId) {
     var r = roomById(roomId);
     var candidates = activeUsers().filter(function (u) { return !isMember(r, u); });
-    openModal('<h2>「' + esc(r.name) + '」に仲間を誘う</h2>' + (candidates.length ? '<form class="stack" id="inviteForm" data-room="' + esc(r.id) + '"><div class="checks">' +
+    var linkPart = '<div class="invite-link-box"><div class="small bold">まだ登録していない人を誘う</div><p class="xsmall muted">招待リンクから登録した人は、承認なしですぐこのルームに入れます。</p><button type="button" class="btn btn-dark btn-sm" data-link="' + esc(r.id) + '">招待リンク・QRコードを作る</button></div>';
+    openModal('<h2>「' + esc(r.name) + '」に仲間を誘う</h2>' + linkPart + '<div class="small bold">登録済みの仲間を誘う</div>' + (candidates.length ? '<form class="stack" id="inviteForm" data-room="' + esc(r.id) + '"><div class="checks">' +
       candidates.map(function (u) { return '<label class="check"><input type="checkbox" name="to" value="' + esc(u.id) + '"' + (u.id === presetUserId ? ' checked' : '') + '> ' + esc(u.name) + '(' + esc(u.main) + ')</label>'; }).join('') + '</div>' +
       '<label class="field"><span>ひとこと</span><input type="text" name="note" placeholder="例: 来月のセッション、ベースで入りませんか?"></label>' +
       '<div class="row"><button class="btn btn-accent" type="submit">誘う</button><button class="btn" type="button" data-close-modal>閉じる</button></div></form>' : '<p class="small muted">誘える人がいません(全員参加済みです)。</p><button class="btn" data-close-modal>閉じる</button>'));
@@ -720,14 +739,18 @@
       '<div class="row"><button class="btn btn-accent" type="submit">追加</button><button class="btn" type="button" data-close-modal>閉じる</button></div></form>');
   }
 
+  function inviteUrl(code) { return location.href.split('#')[0] + '#/join/' + code; }
   function linkModal(roomId) {
     var code = Math.random().toString(36).slice(2, 10);
     db.links.push({ code: code, roomId: roomId, createdBy: db.currentUserId, expires: new Date(Date.now() + 7 * DAY).toISOString() });
     save();
-    var url = location.href.split('#')[0] + '#/join/' + code;
-    openModal('<h2>招待リンク</h2><p class="small">まだ登録していない仲間に送ってください。有効期限は7日間です。リンクから登録した人は、管理者の承認後にこのルームに入れます。</p>' +
+    var url = inviteUrl(code), r = roomById(roomId);
+    openModal('<h2>「' + esc(r.name) + '」の招待リンク</h2>' +
+      '<p class="small">まだ登録していない仲間に送ってください。リンクから登録した人は、<b>' + esc(me().name) + 'さんの紹介</b>として、管理者の承認なしですぐにこのルームに入れます。有効期限は7日間です。</p>' +
       '<input type="text" readonly value="' + esc(url) + '" id="linkUrl" aria-label="招待リンク">' +
-      '<div class="row"><button class="btn btn-accent" data-copy-link>コピー</button><a class="btn" href="#/join/' + esc(code) + '" data-close-modal>リンク先を試す</a><button class="btn" data-close-modal>閉じる</button></div>');
+      '<div class="row"><button class="btn btn-accent" data-copy-link>コピー</button><a class="btn" href="#/join/' + esc(code) + '" data-close-modal>リンク先を試す</a></div>' +
+      '<details class="qr-details"><summary class="small bold">その場で誘うならQRコード</summary><div class="qr-box">' + (window.qrSvg ? window.qrSvg(url, '招待リンクのQRコード') : '') + '</div><p class="xsmall muted">相手のスマホのカメラで読み取ってもらいます。</p></details>' +
+      '<div class="row"><button class="btn" data-close-modal>閉じる</button></div>');
   }
 
   // ---------- actions ----------
@@ -859,7 +882,7 @@
       '<h2>はじめ方を選んでください</h2>' +
       '<div class="grid-3 entry">' +
       '<section class="card stack"><span class="tag tag-dark" style="align-self:flex-start">アカウントをお持ちの方</span><h3>ログイン</h3><p class="small muted">Drum Lab.生の方は、Drum Lab.アプリと同じWixアカウントでそのまま入れます。新しい登録はいりません。</p><a class="btn btn-accent" href="#/login">ログイン</a></section>' +
-      '<section class="card stack"><span class="tag tag-accent" style="align-self:flex-start">招待リンクをもらった方</span><h3>リンクから登録</h3><p class="small muted">仲間から届いたリンクを開くと、登録画面に進みます。管理者の承認後、誘われたルームに入れます。</p><button class="btn" data-sample-link>サンプルの招待リンクを開く</button></section>' +
+      '<section class="card stack"><span class="tag tag-accent" style="align-self:flex-start">招待リンクをもらった方</span><h3>リンクから登録</h3><p class="small muted">仲間から届いたリンクやQRコードを開くと、登録画面に進みます。紹介なので承認待ちはなく、登録後すぐに誘われたルームに入れます。</p><button class="btn" data-sample-link>サンプルの招待リンクを開く</button></section>' +
       '<section class="card stack"><span class="tag" style="align-self:flex-start">はじめての方</span><h3>参加を申し込む</h3><p class="small muted">セッションやライブで知った方も歓迎です。管理者が確認してから、参加できるようになります。</p><a class="btn" href="#/apply">申し込む</a></section>' +
       '</div>' + demoNote('上の「表示ユーザー」を「未ログイン」にすると、いつでもこの画面に戻れます。') + '</div>';
   }
@@ -912,8 +935,8 @@
     return authShell('<div class="card stack auth-card"><span class="tag tag-accent" style="align-self:flex-start">招待リンク</span>' +
       '<h1>' + esc(from.name) + 'さんから<br>「' + esc(r.name) + '」に誘われています</h1>' +
       '<div class="row small muted">' + esc(presetById(r.preset).name) + ' ・ メンバー ' + members.length + '人</div>' +
-      '<p class="small">登録すると、承認後にこのルームに入れます。ほかの公開ルームや全体のお知らせ(Player Lab 本部)も見られるようになります。</p>' +
-      '<ol class="mini-steps"><li class="on">登録</li><li>メール確認</li><li>管理者の承認</li><li>音楽プロフィール</li></ol>' +
+      '<p class="small">' + esc(from.name) + 'さんの紹介なので、<b>管理者の承認なしで</b>登録後すぐにこのルームに入れます。ほかの公開ルームや全体のお知らせ(Player Lab 本部)も見られるようになります。</p>' +
+      '<ol class="mini-steps"><li class="on">登録</li><li>メール確認</li><li>音楽プロフィール</li></ol>' +
       signupForm('invite') +
       '<p class="small">アカウントをお持ちの方(Drum Lab.生を含む)は <a href="#/login">ログイン</a> してから、もう一度このリンクを開いてください。</p>' +
       demoNote('パスワードは保存されません。') + '</div>');
@@ -923,7 +946,7 @@
     var r = regState();
     if (!r.email) return pageWelcome();
     return authShell('<div class="card stack auth-card"><h1>メールを確認してください</h1>' +
-      '<ol class="mini-steps"><li class="done">登録</li><li class="on">メール確認</li><li>管理者の承認</li><li>音楽プロフィール</li></ol>' +
+      '<ol class="mini-steps"><li class="done">登録</li><li class="on">メール確認</li>' + (r.mode === 'invite' ? '' : '<li>管理者の承認</li>') + '<li>音楽プロフィール</li></ol>' +
       '<p class="small"><b>' + esc(r.email) + '</b> に確認コードを送りました。メールに書かれた6桁のコードを入力してください。</p>' +
       '<form class="stack" id="verifyForm"><label class="field"><span>確認コード</span><input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="000000" class="code-input"></label>' +
       '<button class="btn btn-accent" type="submit">確認する</button></form>' +
@@ -1002,10 +1025,13 @@
       var g = { id: uid('u'), name: rs.name, initial: rs.name.slice(0, 1), role: 'guest', status: 'pending', profileDone: false, email: rs.email, applyNote: rs.note || '', main: rs.main, sub: '', level: '1〜3年', genres: [], artists: [], wantSongs: [], bio: '', drumlab: null };
       if (rs.mode === 'invite') {
         var link = db.links.find(function (l) { return l.code === rs.code; });
-        if (link) { roomById(link.roomId).members.push(g.id); g.invitedRoom = link.roomId; g.invitedBy = link.createdBy; }
+        if (link && new Date(link.expires).getTime() > Date.now()) {
+          roomById(link.roomId).members.push(g.id); g.invitedRoom = link.roomId; g.invitedBy = link.createdBy;
+          g.status = 'active'; g.approvedBy = 'link'; // 有効な招待リンクから来た人は、紹介として自動で承認
+        }
       }
       db.users.push(g); db.currentUserId = g.id; db.reg = {}; save();
-      toast('メールアドレスを確認しました'); location.hash = '#/'; return;
+      toast(g.status === 'active' ? '登録できました。音楽プロフィールを設定しましょう' : 'メールアドレスを確認しました'); location.hash = '#/'; return;
     }
     if (f.id === 'onbForm') {
       ev.preventDefault();
@@ -1040,6 +1066,18 @@
     if (d.resend !== undefined) { toast('確認メールを再送しました(試作版では送られません)'); return; }
     if (d.onbBack !== undefined) { onb.step = Math.max(1, onb.step - 1); render(); return; }
     if (d.logout !== undefined) { db.currentUserId = null; save(); toast('ログアウトしました'); location.hash = '#/'; render(); return; }
+  });
+
+  // ---------- 招待まわり ----------
+  document.addEventListener('submit', function (ev) {
+    if (ev.target.id !== 'adminInviteForm') return;
+    ev.preventDefault();
+    var fd = new FormData(ev.target);
+    linkModal(String(fd.get('room')));
+    toast(fd.get('email') + ' あての招待リンクを作りました');
+  });
+  document.addEventListener('click', function (ev) {
+    if (ev.target.closest('[data-print]')) window.print();
   });
 
   // ---------- 日時・画像の操作 ----------
@@ -1112,6 +1150,7 @@
       case 'news': html = pageNews(); break;
       case 'drumlab': html = pageDrumLab(); break;
       case 'admin': html = pageAdmin(); break;
+      case 'poster': html = isAdmin() ? pagePoster() : backLink() + '<p class="empty">管理者だけが見られるページです。</p>'; break;
       default: html = backLink() + '<p class="empty">ページが見つかりません。</p>';
     }
     $('#app').innerHTML = html;
