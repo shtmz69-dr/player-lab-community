@@ -95,11 +95,12 @@
       var p = ensure(me()); if (p.communityStatus === 'removed') return { ok: false, reason: 'このアカウントは参加できません' };
       var r = room(i.roomId); if (r.memberIds.indexOf(me()) < 0) r.memberIds.push(me());
       p.communityStatus = 'active'; p.approvedBy = p.approvedBy || 'link';
+      var mr = db.rooms.find(function (x) { return x.isMain; }); if (mr && mr.memberIds.indexOf(me()) < 0) mr.memberIds.push(me());
       return { ok: true, roomId: r._id, slug: r.slug, profileDone: !!p.profileDone };
     },
     applyToCommunity: function (inst, note) { var p = ensure(me()); p.communityStatus = 'pending'; p.main = inst; p.applyNote = note; return { ok: true, status: 'pending' }; },
     listPending: function () { if (!admin(me())) throw new Error('管理者だけが使えます'); return db.profiles.filter(function (p) { return p.communityStatus === 'pending'; }); },
-    approveApplicant: function (mid) { var p = prof(mid); p.communityStatus = 'active'; p.approvedBy = me(); log('approve-member', mid, p.applyNote || ''); return { ok: true }; },
+    approveApplicant: function (mid) { var p = prof(mid); p.communityStatus = 'active'; var mr = db.rooms.find(function (x) { return x.isMain; }); if (mr && mr.memberIds.indexOf(mid) < 0) mr.memberIds.push(mid); p.approvedBy = me(); log('approve-member', mid, p.applyNote || ''); return { ok: true }; },
     listPresets: function () { return Object.keys(PRESETS).map(function (k) { return { value: k, label: PRESETS[k].name }; }); },
     createRoomFromPreset: function (pid, name, vis, start, place) {
       var r = { _id: id(), name: name || PRESETS[pid].name, slug: 'room-' + n, preset: pid, ownerId: me(), memberIds: [me()], visibility: vis };
@@ -114,17 +115,20 @@
         var ans = next ? db.rsvp.filter(function (a) { return a.eventId === next._id; }) : [];
         var mine = ans.find(function (a) { return a.memberId === me(); });
         var have = ans.filter(function (a) { return a.answer === 0; }).map(function (a) { return a.part; });
-        return { _id: r._id, name: r.name, slug: r.slug, presetName: pr.name, owned: r.ownerId === me(), memberCount: r.memberIds.length,
+        return { _id: r._id, name: r.name, slug: r.slug, presetName: pr.name, owned: r.ownerId === me(), isMain: !!r.isMain, memberCount: r.memberIds.length,
           nextEventId: next ? next._id : null, nextStart: next ? new Date(next.start).toISOString() : null, nextPlace: next ? next.place : '',
           myRsvp: mine ? pr.options[mine.answer] : null, waiting: next ? Math.max(0, r.memberIds.length - ans.length) : 0,
           missing: next && pr.parts ? PARTS.filter(function (p) { return have.indexOf(p) < 0; }) : [] };
       });
-      return { owned: cards.filter(function (c) { return c.owned; }), joined: cards.filter(function (c) { return !c.owned; }) };
+      var main = cards.find(function (c) { return c.isMain; }) || null; cards = cards.filter(function (c) { return !c.isMain; });
+      return { main: main, owned: cards.filter(function (c) { return c.owned; }), joined: cards.filter(function (c) { return !c.owned; }) };
     },
     addRoomEvent: function (rid, title, start, place, days) { var r = room(rid); var e = { _id: id(), roomId: rid, title: title || r.name, start: new Date(start).getTime(), place: place, deadline: new Date(start).getTime() - (days || 3) * DAY, createdBy: me() }; db.events.push(e); return e; },
     deleteRoomEvent: function (eid) { db.events = db.events.filter(function (e) { return e._id !== eid; }); return { ok: true }; },
     deleteRoom: function (rid, reason) { var r = room(rid); if (r.ownerId !== me() && !admin(me())) throw new Error('削除できません'); db.rooms = db.rooms.filter(function (x) { return x._id !== rid; }); if (r.ownerId !== me()) log('delete-room', r.ownerId, r.name + ' 理由: ' + reason); return { ok: true }; },
-    listAllRooms: function () { return db.rooms.map(function (r) { return { _id: r._id, name: r.name, memberCount: r.memberIds.length, visibility: r.visibility }; }); },
+    listAllRooms: function () { return db.rooms.map(function (r) { return { _id: r._id, name: r.name, memberCount: r.memberIds.length, visibility: r.visibility, isMain: !!r.isMain }; }); },
+    setMainRoom: function (rid) { if (!admin(me())) throw new Error('管理者だけが使えます'); db.rooms.forEach(function (r) { r.isMain = r._id === rid; }); var r = room(rid), added = 0;
+      db.profiles.forEach(function (p) { if (p.communityStatus === 'active' && r.memberIds.indexOf(p.memberId) < 0) { r.memberIds.push(p.memberId); added++; } }); log('set-main-room', r.ownerId, r.name + '(' + added + '人を追加)'); return { ok: true, added: added }; },
     getEventDetail: function (eid) {
       var e = db.events.find(function (x) { return x._id === eid; }); if (!e) return null;
       var r = room(e.roomId), pr = PRESETS[r.preset];

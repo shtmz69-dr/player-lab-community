@@ -64,6 +64,7 @@ h3 { font-size: 16px; line-height: 1.4; }
 
 .pcard .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .pcard .next { font-size: 14px; }
+.pcard.main-room { border-color: #F5C4A8; box-shadow: inset 4px 0 0 var(--accent); }
 .missing { font-size: 13px; color: var(--accent-dark); font-weight: 700; }
 
 /* フォーム */

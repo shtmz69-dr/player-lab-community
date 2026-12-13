@@ -32,13 +32,21 @@ async function ensureProfile(me) {
   const found = await getProfile(me._id);
   if (found) return found;
   const student = await isDrumLabStudent(me._id);
-  return wixData.insert('MusicProfile', {
+  const created = await wixData.insert('MusicProfile', {
     memberId: me._id,
     nickname: (me.profile && me.profile.nickname) || '',
     role: student ? 'drumlab' : 'member',
     communityStatus: student ? 'active' : 'none',
     profileDone: false
   }, SUPPRESS);
+  if (student) await addToMainRoom(me._id);
+  return created;
+}
+
+// 全体ルーム(管理者が指定したルーム)に入れる。全体ルームがなければ何もしない
+async function addToMainRoom(memberId) {
+  const res = await wixData.query('Rooms').eq('isMain', true).limit(1).find(SUPPRESS);
+  if (res.items[0]) await addRoomMember(res.items[0], memberId, groupMembers);
 }
 
 // コミュニティのページを開いたときに呼ぶ
@@ -101,6 +109,7 @@ export const joinWithInvite = webMethod(Permissions.SiteMember, async (code) => 
   p.invitedBy = p.invitedBy || invite.createdBy;
   p.approvedBy = p.approvedBy || 'link';
   await wixData.update('MusicProfile', p, SUPPRESS);
+  if (!room.isMain) await addToMainRoom(me._id);
   return { ok: true, roomId: room._id, slug: room.slug, profileDone: !!p.profileDone };
 });
 
@@ -135,6 +144,7 @@ export const approveApplicant = webMethod(Permissions.SiteMember, async (memberI
   p.communityStatus = 'active';
   p.approvedBy = me._id;
   await wixData.update('MusicProfile', p, SUPPRESS);
+  await addToMainRoom(memberId);
   await logAction(me._id, 'approve-member', memberId, p.applyNote || '');
   return { ok: true };
 });

@@ -10,7 +10,7 @@ import {
   joinWithInvite, applyToCommunity, listPending, approveApplicant
 } from 'backend/invites.web';
 import {
-  listPresets, createRoomFromPreset, listMyRooms, addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms
+  listPresets, createRoomFromPreset, listMyRooms, addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom
 } from 'backend/rooms.web';
 import { getEventDetail, answerRsvp } from 'backend/rsvp.web';
 import { listMembers, removeMember, listModLog } from 'backend/moderation.web';
@@ -22,7 +22,7 @@ const GROUP_PATH = '/group/';
 const BACKEND = {
   getMyCommunityStatus, getMyProfile, saveMyProfile, createInviteLink, getInvite,
   joinWithInvite, applyToCommunity, listPending, approveApplicant,
-  listPresets, createRoomFromPreset, listMyRooms, addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms,
+  listPresets, createRoomFromPreset, listMyRooms, addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom,
   getEventDetail, answerRsvp,
   listMembers, removeMember, listModLog
 };

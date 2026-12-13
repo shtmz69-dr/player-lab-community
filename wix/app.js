@@ -54,6 +54,7 @@
     return '<span class="avatar ' + (cls || '') + '">' + (p && p.photo ? '<img alt="" src="' + esc(p.photo) + '">' : initial(p && p.nickname)) + '</span>';
   }
   function toast(text) {
+    $$('.toast', document.body).forEach(function (x) { x.remove(); });
     var t = document.createElement('div'); t.className = 'toast'; t.textContent = text;
     document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600);
   }
@@ -227,11 +228,12 @@
       var me = S.me;
       frame('<div class="row" style="justify-content:space-between"><h1>こんにちは、' + esc(me.nickname || '') + 'さん</h1>' +
         '<a class="btn btn-accent" href="#/new">＋ 新しく立ち上げる</a></div>' +
+        (r.main ? '<div class="sec-head"><h2>全体ルーム</h2><span class="small muted">コミュニティの全員が入っています</span></div>' + card(r.main) : '') +
         '<div class="sec-head"><h2>自分が立ち上げたプロジェクト</h2><span class="small muted">' + r.owned.length + '件</span></div>' +
         (r.owned.length ? r.owned.map(card).join('') : '<div class="empty">まだありません。「＋ 新しく立ち上げる」から始められます。</div>') +
         '<div class="sec-head"><h2>進行中のプロジェクト</h2><span class="small muted">' + r.joined.length + '件</span></div>' +
         (r.joined.length ? r.joined.map(card).join('') : '<div class="empty">仲間に誘われると、ここに並びます。</div>'), 'home');
-      bindCards(r.owned.concat(r.joined));
+      bindCards(r.owned.concat(r.joined, r.main ? [r.main] : []));
     }).catch(fail);
   }
   function card(c) {
@@ -240,8 +242,9 @@
       status = c.myRsvp ? '<span class="tag tag-good">あなた:' + esc(c.myRsvp) + '</span>' : '<span class="tag tag-warn">出欠 未回答</span>';
       if (c.waiting) status += ' <span class="small muted">未回答 ' + c.waiting + '人</span>';
     }
-    return '<article class="card pcard" data-id="' + esc(c._id) + '">' +
-      '<div class="row"><span class="tag tag-gray">' + esc(c.presetName) + '</span><span class="xsmall muted">' + c.memberCount + '人</span></div>' +
+    var canAdd = !c.isMain || c.owned || S.me.role === 'admin';
+    return '<article class="card pcard' + (c.isMain ? ' main-room' : '') + '" data-id="' + esc(c._id) + '">' +
+      '<div class="row">' + (c.isMain ? '<span class="tag">全体ルーム</span>' : '') + '<span class="tag tag-gray">' + esc(c.presetName) + '</span><span class="xsmall muted">' + c.memberCount + '人</span></div>' +
       '<h3>' + esc(c.name) + '</h3>' +
       '<p class="next">' + (c.nextEventId ? '次の予定:' + esc(fmt(c.nextStart)) + (c.nextPlace ? ' ・ ' + esc(c.nextPlace) : '') : '<span class="muted">予定はまだありません</span>') + '</p>' +
       (status ? '<div class="row">' + status + '</div>' : '') +
@@ -249,7 +252,7 @@
       '<div class="actions">' +
       '<button class="btn btn-sm btn-dark" data-act="chat">チャットを開く</button>' +
       (c.nextEventId ? '<a class="btn btn-sm" href="#/event/' + esc(c.nextEventId) + '">出欠</a>' : '') +
-      '<a class="btn btn-sm" href="#/add/' + esc(c._id) + '">＋ 予定</a>' +
+      (canAdd ? '<a class="btn btn-sm" href="#/add/' + esc(c._id) + '">＋ 予定</a>' : '') +
       '<button class="btn btn-sm" data-act="invite">仲間に誘う</button>' +
       (c.owned ? '<button class="btn btn-sm btn-danger" data-act="delete">削除</button>' : '') +
       '</div></article>';
@@ -502,10 +505,16 @@
     }).catch(fail);
 
     if (tab === 'rooms') return call('listAllRooms').then(function (list) {
-      show(reasonBox + '<div class="card">' + (list.length ? list.map(function (r) {
-        return '<div class="list-row"><div class="grow"><b>' + esc(r.name) + '</b> <span class="small muted">' + r.memberCount + '人 ・ ' + (r.visibility === 'PUBLIC' ? '全員に公開' : '招待した人だけ') + '</span></div>' +
+      show(reasonBox + '<p class="small muted">「全体ルームにする」を押すと、参加中の全員がそのルームに入ります。これから参加する人も自動で入ります(全体ルームは1つだけ)。</p><div class="card">' + (list.length ? list.map(function (r) {
+        return '<div class="list-row"><div class="grow"><b>' + esc(r.name) + '</b> ' + (r.isMain ? '<span class="tag">全体ルーム</span> ' : '') + '<span class="small muted">' + r.memberCount + '人 ・ ' + (r.visibility === 'PUBLIC' ? '全員に公開' : '招待した人だけ') + '</span></div>' +
+          (r.isMain ? '' : '<button class="btn btn-sm" data-main="' + esc(r._id) + '">全体ルームにする</button>') +
           '<button class="btn btn-sm btn-danger" data-id="' + esc(r._id) + '">削除</button></div>';
       }).join('') : '<p class="muted small">ルームはまだありません。</p>') + '</div>');
+      $$('[data-main]').forEach(function (b) {
+        twoTap(b, 'もう一度押すと指定', function () {
+          call('setMainRoom', b.dataset.main).then(function (r) { toast('全体ルームにしました(' + r.added + '人を追加)'); viewAdmin('rooms'); }).catch(function (e) { toast(errMsg(e)); b.disabled = false; });
+        });
+      });
       $$('[data-id]').forEach(function (b) {
         twoTap(b, 'もう一度押すと削除', function () {
           call('deleteRoom', b.dataset.id, reason()).then(function () { toast('削除しました'); viewAdmin('rooms'); }).catch(function (e) { toast(errMsg(e)); b.disabled = false; });
@@ -514,7 +523,7 @@
     }).catch(fail);
 
     if (tab === 'log') return call('listModLog').then(function (list) {
-      var names = { 'approve-member': '承認', 'remove-member': '退会', 'delete-room': 'ルーム削除', 'delete-event': 'イベント削除' };
+      var names = { 'approve-member': '承認', 'remove-member': '退会', 'delete-room': 'ルーム削除', 'delete-event': 'イベント削除', 'set-main-room': '全体ルームの指定' };
       show('<div class="card">' + (list.length ? list.map(function (l) {
         return '<div class="list-row"><div class="grow"><span class="xsmall muted">' + esc(fmt(l.date)) + '</span> <b>' + esc(names[l.action] || l.action) + '</b><div class="small">' + esc(l.detail) + '</div></div></div>';
       }).join('') : '<p class="muted small">記録はまだありません。</p>') + '</div>');
