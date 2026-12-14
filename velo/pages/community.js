@@ -17,6 +17,7 @@ import { listMessages, sendMessage, uploadChunk, hideMessage } from 'backend/cha
 import { listCommunityMembers, getMemberProfile, listRoomMembers, inviteMembersToRoom } from 'backend/people.web';
 import { getEventDetail, answerRsvp } from 'backend/rsvp.web';
 import { listMembers, removeMember, listModLog } from 'backend/moderation.web';
+import { countRecipients, sendAnnouncement } from 'backend/notify.web';
 
 // HTML埋め込みから呼べるバックエンドの関数(権限のチェックはバックエンド側で行う)
 const BACKEND = {
@@ -27,7 +28,8 @@ const BACKEND = {
   listMessages, sendMessage, uploadChunk, hideMessage,
   listCommunityMembers, getMemberProfile, listRoomMembers, inviteMembersToRoom,
   getEventDetail, answerRsvp,
-  listMembers, removeMember, listModLog
+  listMembers, removeMember, listModLog,
+  countRecipients, sendAnnouncement
 };
 
 // ページ側でしかできないこと(ログイン、コピー、スクロール)

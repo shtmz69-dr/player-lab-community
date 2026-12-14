@@ -211,7 +211,13 @@
       db.rooms.forEach(function (r) { r.memberIds = r.memberIds.filter(function (x) { return x !== mid; }); });
       prof(mid).communityStatus = 'removed'; log('remove-member', mid, reason + (note ? ' / ' + note : '') + (block ? '(Wixでブロック)' : '')); return { ok: true };
     },
-    listModLog: function () { return db.log; }
+    listModLog: function () { return db.log; },
+    countRecipients: function (t, rid) { var ids = db.profiles.filter(function (p) { return p.communityStatus === 'active'; }).map(function (p) { return p.memberId; }); if (t === 'room') ids = ids.filter(function (x) { return room(rid).memberIds.indexOf(x) >= 0; }); return { total: ids.length }; },
+    sendAnnouncement: function (t, rid, subject, body, lnk, offset) {
+      if (!admin(me())) throw new Error('管理者だけが使えます'); var total = API.countRecipients(t, rid).total;
+      if (!offset) { log('announce', t === 'room' ? rid : 'all', subject + '(' + total + '人へ)'); db.mails = (db.mails || []).concat([{ subject: subject, body: body, link: lnk, total: total }]); }
+      var n = Math.min(15, total - (offset || 0)); return { sent: n, failed: 0, next: (offset || 0) + 15 < total ? (offset || 0) + 15 : null, total: total };
+    }
   };
 
   function alertBox(text) {

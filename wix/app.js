@@ -145,6 +145,12 @@
     if (me.status === 'pending') return viewPending();
     if (me.status === 'none') return viewApply();
     if (!me.profileDone) return viewProfile(true);
+    // メールのリンクなどから ?event=〇〇 / ?room=〇〇 で開いたときは、その画面へ
+    if (!S.skipQuery && (q.event || q.room)) {
+      S.skipQuery = true;
+      location.hash = q.event ? '#/event/' + q.event : '#/room/' + q.room;
+      return;
+    }
 
     var h = (location.hash || '#/home').slice(2).split('/');
     if (h[0] === 'new') return viewNew();
@@ -426,6 +432,7 @@
         '<label class="field"><span>コメント(任意)</span><input type="text" id="comment" placeholder="例:30分遅れます"></label>' +
         '<button class="btn btn-accent" id="send">' + (answer == null ? '回答する' : '回答を変える') + '</button><p class="msg" id="msg"></p></div>'
           : '<div class="empty">このルームのメンバーになると、出欠を答えられます。</div>') +
+        (S.me.role === 'admin' ? '<button class="btn" id="notify">このイベントをメールで知らせる</button>' : '') +
         (ev.canDelete ? '<button class="btn btn-danger" id="del">このイベントを削除</button>' : '') +
         '<a class="btn" href="#/home">ホームへ</a>', 'home');
       $('#chat').onclick = function () { go('#/room/' + ev.roomId); };
@@ -442,6 +449,16 @@
             .catch(function (e) { $('#msg').textContent = errMsg(e); btn.disabled = false; });
         };
       }
+      if ($('#notify')) $('#notify').onclick = function () {
+        S.noticeDraft = {
+          roomId: ev.roomId,
+          subject: '【お知らせ】' + ev.title + '(' + fmt(ev.start).split(' ')[0] + ')',
+          body: ev.title + 'のお知らせです。\n\n日時:' + fmt(ev.start) + (ev.place ? '\n場所:' + ev.place : '') +
+            '\n出欠の締切:' + fmt(ev.deadline) + '\n\n下のリンクから出欠を答えてください。',
+          link: link('/community?event=' + ev._id)
+        };
+        go('#/admin/notice');
+      };
       if (ev.canDelete) twoTap($('#del'), 'もう一度押すと削除', function () {
         call('deleteRoomEvent', id, '').then(function () { toast('削除しました'); go('#/home'); }).catch(function (e) { toast(errMsg(e)); });
       });
@@ -766,9 +783,49 @@
     });
   }
 
+  /* ---------- 管理:お知らせメール ---------- */
+  function noticeTab(show) {
+    return call('listAllRooms').then(function (rooms) {
+      var d = S.noticeDraft || {}; S.noticeDraft = null;
+      show('<div class="card stack"><h2>大事なお知らせをメールで送る</h2>' +
+        '<p class="small muted">参加者の登録メールアドレスに届きます。毎回送ると読まれなくなるので、イベントの立ち上げなど、見逃してほしくないときだけ使ってください。</p>' +
+        '<label class="field"><span>送る相手</span><select id="nTarget"><option value="all">コミュニティの参加者全員</option>' +
+        rooms.map(function (r) { return '<option value="' + esc(r._id) + '"' + (d.roomId === r._id ? ' selected' : '') + '>ルーム:' + esc(r.name) + '(' + r.memberCount + '人)</option>'; }).join('') +
+        '</select><small id="nCount"></small></label>' +
+        '<label class="field"><span>件名</span><input type="text" id="nSubject" maxlength="120" value="' + esc(d.subject || '') + '" placeholder="例:【1/16】新年セッション会のお知らせ"></label>' +
+        '<label class="field"><span>本文</span><textarea id="nBody" rows="8" placeholder="日時・場所・申し込み方法など">' + esc(d.body || '') + '</textarea></label>' +
+        '<label class="field"><span>メールに入れるリンク</span><input type="text" id="nLink" value="' + esc(d.link || link('/community')) + '"><small>押すとこのページが開きます。イベントから作った場合は、そのイベントの出欠画面が開きます。</small></label>' +
+        '<button class="btn btn-accent" id="nSend">メールを送る</button><p class="msg" id="nMsg"></p></div>');
+      function target() { var v = $('#nTarget').value; return v === 'all' ? ['all', ''] : ['room', v]; }
+      function count() {
+        var t = target(); $('#nCount').textContent = '人数を確認中…';
+        call('countRecipients', t[0], t[1]).then(function (r) { $('#nCount').textContent = r.total + '人に届きます'; }).catch(function (e) { $('#nCount').textContent = errMsg(e); });
+      }
+      $('#nTarget').onchange = count; count();
+      twoTap($('#nSend'), 'もう一度押すと送信', function () {
+        var t = target(), subject = $('#nSubject').value.trim(), body = $('#nBody').value.trim(), lnk = $('#nLink').value.trim();
+        var btn = $('#nSend'), msg = $('#nMsg');
+        if (!subject || !body) { msg.textContent = '件名と本文を入れてください'; btn.disabled = false; btn.classList.remove('armed'); btn.textContent = 'メールを送る'; return; }
+        var sent = 0, failed = 0;
+        function step(offset) {
+          return call('sendAnnouncement', t[0], t[1], subject, body, lnk, offset).then(function (r) {
+            sent += r.sent; failed += r.failed;
+            msg.className = 'msg ok'; msg.textContent = '送信中… ' + (sent + failed) + ' / ' + r.total + '人';
+            return r.next == null ? r : step(r.next);
+          });
+        }
+        step(0).then(function (r) {
+          msg.className = failed ? 'msg' : 'msg ok';
+          msg.textContent = sent + '人に送りました' + (failed ? '(' + failed + '人は送れませんでした。自動メールの設定を確認してください)' : '');
+          btn.textContent = '送信しました';
+        }).catch(function (e) { msg.className = 'msg'; msg.textContent = errMsg(e); btn.disabled = false; btn.classList.remove('armed'); btn.textContent = 'メールを送る'; });
+      });
+    }).catch(fail);
+  }
+
   /* ---------- 管理 ---------- */
   function viewAdmin(tab) {
-    var tabs = [['pending', '承認待ち'], ['members', 'メンバー'], ['rooms', 'ルーム'], ['log', '対応の記録'], ['qr', '会場QR']];
+    var tabs = [['pending', '承認待ち'], ['notice', 'お知らせ'], ['members', 'メンバー'], ['rooms', 'ルーム'], ['log', '対応の記録'], ['qr', '会場QR']];
     var head = '<h1>管理</h1><div class="tabs no-print" role="tablist">' + tabs.map(function (t) {
       return '<button role="tab" data-t="' + t[0] + '"' + (t[0] === tab ? ' class="on" aria-selected="true"' : '') + '>' + t[1] + '</button>';
     }).join('') + '</div>';
@@ -832,8 +889,10 @@
       });
     }).catch(fail);
 
+    if (tab === 'notice') return noticeTab(show);
+
     if (tab === 'log') return call('listModLog').then(function (list) {
-      var names = { 'approve-member': '承認', 'remove-member': '退会', 'delete-room': 'ルーム削除', 'delete-event': 'イベント削除', 'set-main-room': '全体ルームの指定', 'hide-message': 'メッセージを非表示', 'show-message': 'メッセージを再表示' };
+      var names = { 'approve-member': '承認', 'remove-member': '退会', 'delete-room': 'ルーム削除', 'delete-event': 'イベント削除', 'set-main-room': '全体ルームの指定', 'announce': 'お知らせメール', 'hide-message': 'メッセージを非表示', 'show-message': 'メッセージを再表示' };
       show('<div class="card">' + (list.length ? list.map(function (l) {
         return '<div class="list-row"><div class="grow"><span class="xsmall muted">' + esc(fmt(l.date)) + '</span> <b>' + esc(names[l.action] || l.action) + '</b><div class="small">' + esc(l.detail) + '</div></div></div>';
       }).join('') : '<p class="muted small">記録はまだありません。</p>') + '</div>');
