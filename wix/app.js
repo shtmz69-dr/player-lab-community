@@ -779,6 +779,9 @@
         '<label class="row small"><input type="checkbox" id="block"> Wixでもブロックする(レッスンの購入もできなくなります。悪質な場合だけ)</label>' : '') + '</div>';
     var reason = function () { return $('#reason').value + ($('#note').value.trim() ? ' / ' + $('#note').value.trim() : ''); };
     var show = function (body) {
+      // 読み込み中に別のタブへ移っていたら、古いタブの中身では上書きしない
+      var now = (location.hash.split('/')[2] || 'pending');
+      if (location.hash.indexOf('#/admin') === 0 && now !== tab) return;
       frame(head + body, 'shield');
       $$('.tabs button').forEach(function (b) { b.onclick = function () { go('#/admin/' + b.dataset.t); }; });
     };
