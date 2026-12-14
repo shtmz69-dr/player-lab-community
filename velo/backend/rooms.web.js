@@ -144,6 +144,16 @@ export const respondToInvite = webMethod(Permissions.SiteMember, async (roomId, 
   return { ok: true, roomId: room._id, joined: !!accept };
 });
 
+// ルームのメモを書き換える(ルームのメンバーなら誰でも)
+export const updateRoomMemo = webMethod(Permissions.SiteMember, async (roomId, memo) => {
+  const me = await currentMember.getMember();
+  const room = await wixData.get('Rooms', roomId, SUPPRESS);
+  if (!isRoomMember(room, me._id)) throw new Error('このルームのメンバーだけが書き換えられます');
+  room.memo = String(memo || '').slice(0, 3000);
+  await wixData.update('Rooms', room, SUPPRESS);
+  return { ok: true, memo: room.memo };
+});
+
 // 公開プロジェクトに自分で参加する
 export const joinPublicRoom = webMethod(Permissions.SiteMember, async (roomId) => {
   const me = await currentMember.getMember();

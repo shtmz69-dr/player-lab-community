@@ -142,11 +142,12 @@
       var invites = db.rooms.filter(function (r) { return (r.invitedIds || []).indexOf(me()) >= 0 && r.memberIds.indexOf(me()) < 0; }).map(function (r) { var by = prof((r.invitedBy || {})[me()]); return { _id: r._id, name: r.name, presetName: PRESETS[r.preset].name, memberCount: r.memberIds.length, invitedBy: by ? by.nickname : '' }; });
       return { main: main, owned: cards.filter(function (c) { return c.owned; }), joined: cards.filter(function (c) { return !c.owned; }), open: open, invites: invites };
     },
+    updateRoomMemo: function (rid, memo) { var r = room(rid); if (r.memberIds.indexOf(me()) < 0) throw new Error('このルームのメンバーだけが書き換えられます'); r.memo = String(memo || '').slice(0, 3000); return { ok: true, memo: r.memo }; },
     joinPublicRoom: function (rid) { var r = room(rid); if (r.memberIds.indexOf(me()) < 0) r.memberIds.push(me()); return { ok: true, roomId: rid }; },
     getRoom: function (rid) {
       var r = room(rid); if (!r) return null; var adm = admin(me()), mem = r.memberIds.indexOf(me()) >= 0; if (!mem && !adm) return null;
       var next = db.events.filter(function (e) { return e.roomId === rid && e.start > Date.now(); }).sort(function (a, b) { return a.start - b.start; })[0];
-      return { _id: r._id, name: r.name, presetName: PRESETS[r.preset].name, memo: '曲リスト:\n- Cantaloupe Island\n- Chameleon', memberCount: r.memberIds.length, isMain: !!r.isMain,
+      return { _id: r._id, name: r.name, presetName: PRESETS[r.preset].name, memo: r.memo != null ? r.memo : '曲リスト:\n- Cantaloupe Island\n- Chameleon', memberCount: r.memberIds.length, isMain: !!r.isMain,
         owned: r.ownerId === me(), isMember: mem, isAdmin: adm, canAddEvent: mem && (!r.isMain || r.ownerId === me() || adm),
         nextEventId: next ? next._id : null, nextStart: next ? new Date(next.start).toISOString() : null, nextPlace: next ? next.place : '' };
     },

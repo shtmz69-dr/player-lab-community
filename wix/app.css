@@ -150,9 +150,9 @@ input[type=date] { -webkit-appearance: none; appearance: none; display: block; l
 .list-row .grow { flex: 1 1 180px; min-width: 0; }
 
 /* モーダル */
-.modal-bg { position: fixed; inset: 0; background: rgba(23,23,27,.5); display: flex; align-items: flex-end; justify-content: center; z-index: 50; }
-.modal { background: #fff; width: 100%; max-width: 520px; border-radius: 16px 16px 0 0; padding: 18px 16px 22px; display: flex; flex-direction: column; gap: 12px; max-height: 90%; overflow-y: auto; }
-@media (min-width: 600px) { .modal-bg { align-items: center; } .modal { border-radius: 16px; } }
+.modal-bg { position: fixed; inset: 0; background: rgba(23,23,27,.5); display: flex; align-items: flex-start; justify-content: center; z-index: 50; padding: 12px; }
+.modal { background: #fff; width: 100%; max-width: 520px; border-radius: 16px; padding: 18px 16px 22px; display: flex; flex-direction: column; gap: 12px; max-height: calc(100% - 24px); overflow-y: auto; }
+.modal textarea { min-height: 180px; }
 .qr { width: 180px; align-self: center; }
 .qr svg { width: 100%; height: auto; display: block; }
 

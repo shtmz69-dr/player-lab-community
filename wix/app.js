@@ -307,6 +307,8 @@
     bg.addEventListener('click', function (e) { if (e.target === bg) bg.remove(); });
     document.body.appendChild(bg);
     var close = bg.querySelector('[data-close]'); if (close) close.onclick = function () { bg.remove(); };
+    // 小窓は埋め込みの上端に出すので、Wixのページもそこまでスクロールする
+    call('scrollToApp').catch(function () {});
     return bg;
   }
   function inviteModal(c) {
@@ -547,7 +549,7 @@
         (room.nextEventId ? '<a class="btn btn-sm" href="#/event/' + esc(room.nextEventId) + '">出欠</a>' : '') +
         (room.canAddEvent ? '<a class="btn btn-sm" href="#/add/' + esc(room._id) + '">＋ 予定</a>' : '') +
         (room.isMember ? '<button class="btn btn-sm" id="invite">仲間に誘う</button>' : '') +
-        (room.memo ? '<button class="btn btn-sm" id="memo">メモ</button>' : '') +
+        '<button class="btn btn-sm" id="memo">メモ' + (room.memo ? '' : '(なし)') + '</button>' +
         '</div></div>' +
         '<div class="msgs" id="msgs" aria-live="polite"></div>' +
         (room.isMember
@@ -559,7 +561,23 @@
 
       if ($('#invite')) $('#invite').onclick = function () { inviteModal({ _id: room._id, name: room.name, isMain: room.isMain }); };
       $('#members').onclick = function () { membersModal(room._id); };
-      if ($('#memo')) $('#memo').onclick = function () { modal('<h2>メモ</h2><p class="small" style="white-space:pre-wrap">' + esc(room.memo) + '</p><button class="btn" data-close>閉じる</button>'); };
+      $('#memo').onclick = function () {
+        if (!room.isMember) {
+          modal('<h2>メモ</h2><p class="small" style="white-space:pre-wrap">' + (esc(room.memo) || 'まだありません') + '</p><button class="btn" data-close>閉じる</button>');
+          return;
+        }
+        var m = modal('<h2>メモ</h2><p class="small muted">曲リスト・持ち物・集合時間など。ルームのメンバーなら誰でも書き換えられます。</p>' +
+          '<textarea id="memoText" rows="10" aria-label="メモ">' + esc(room.memo) + '</textarea>' +
+          '<button class="btn btn-accent" id="memoSave">保存する</button><p class="msg" id="memoMsg"></p><button class="btn" data-close>閉じる</button>');
+        m.querySelector('#memoSave').onclick = function () {
+          var btn = this, text = m.querySelector('#memoText').value;
+          btn.disabled = true;
+          call('updateRoomMemo', room._id, text).then(function (r) {
+            room.memo = r.memo; $('#memo').textContent = 'メモ' + (room.memo ? '' : '(なし)');
+            m.remove(); toast('メモを保存しました');
+          }).catch(function (e) { m.querySelector('#memoMsg').textContent = errMsg(e); btn.disabled = false; });
+        };
+      };
 
       var box = $('#msgs'), main = $('.main');
       function nearBottom() { return main.scrollHeight - main.scrollTop - main.clientHeight < 160; }

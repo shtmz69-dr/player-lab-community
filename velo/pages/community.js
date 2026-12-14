@@ -10,7 +10,7 @@ import {
   joinWithInvite, applyToCommunity, listPending, approveApplicant
 } from 'backend/invites.web';
 import {
-  listPresets, createRoomFromPreset, listMyRooms, joinPublicRoom, getRoom, respondToInvite,
+  listPresets, createRoomFromPreset, listMyRooms, joinPublicRoom, getRoom, respondToInvite, updateRoomMemo,
   addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom
 } from 'backend/rooms.web';
 import { listMessages, sendMessage, uploadChunk, hideMessage } from 'backend/chat.web';
@@ -22,7 +22,7 @@ import { listMembers, removeMember, listModLog } from 'backend/moderation.web';
 const BACKEND = {
   getMyCommunityStatus, getMyProfile, saveMyProfile, createInviteLink, getInvite,
   joinWithInvite, applyToCommunity, listPending, approveApplicant,
-  listPresets, createRoomFromPreset, listMyRooms, joinPublicRoom, getRoom, respondToInvite,
+  listPresets, createRoomFromPreset, listMyRooms, joinPublicRoom, getRoom, respondToInvite, updateRoomMemo,
   addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom,
   listMessages, sendMessage, uploadChunk, hideMessage,
   listCommunityMembers, getMemberProfile, listRoomMembers, inviteMembersToRoom,
