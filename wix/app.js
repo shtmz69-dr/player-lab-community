@@ -340,11 +340,41 @@
     call('createInviteLink', c._id).then(function (r) {
       var url = link('/community?join=' + r.code);
       m.querySelector('.loading').outerHTML =
-        (window.qrSvg ? '<div class="qr">' + window.qrSvg(url, '招待リンクのQRコード') + '</div>' : '') +
-        '<input type="text" readonly value="' + esc(url) + '" aria-label="招待リンク"><button class="btn" id="copyLink">リンクをコピー</button>';
-      m.querySelector('#copyLink').onclick = function () { call('copy', url).then(function () { toast('コピーしました'); }); };
+        '<button class="btn btn-accent" id="copyLink">招待文をコピー</button>' +
+        '<p class="small muted">コピーしたら、LINE などに貼り付けて送るだけです。コピーされる内容:</p>' +
+        '<p class="invite-text" id="inviteText" data-url="' + esc(url) + '">' + esc(inviteMessage(c.name, url)) + '</p>' +
+        (window.qrSvg ? '<p class="small muted">目の前にいる人には、このQRコードを読み取ってもらってもOKです。</p><div class="qr">' + window.qrSvg(url, '招待リンクのQRコード') + '</div>' : '');
+      m.querySelector('#copyLink').onclick = function () {
+        var btn = this;
+        copyText(inviteMessage(c.name, url)).then(function () {
+          btn.textContent = 'コピーしました'; toast('招待文をコピーしました');
+          setTimeout(function () { btn.textContent = '招待文をコピー'; }, 2500);
+        });
+      };
     }).catch(function (e) { m.querySelector('.loading').textContent = errMsg(e); });
   }
+  function inviteMessage(name, url) {
+    return '「' + name + '」に招待します。下のリンクから参加してください(7日間有効)。\n' + url;
+  }
+  // 文字をクリップボードにコピーする。埋め込みの中ではブラウザごとに使える方法が違うので、順に試す
+  function copyText(text) {
+    // 1. 押した瞬間にその場でコピー(埋め込みの中でもいちばん確実)
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+      var ok = document.execCommand('copy'); ta.remove();
+      if (ok) return Promise.resolve(true);
+    } catch (e) { /* 次の方法へ */ }
+    // 2. ブラウザのクリップボード機能
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(function () { return call('copy', text); });
+    }
+    // 3. Wix のページ側でコピー
+    return call('copy', text);
+  }
+
   function deleteRoomModal(c) {
     var m = modal('<h2>ルームを削除</h2><p class="small">チャット・予定・出欠もすべて消え、元に戻せません。消す場合は、ルーム名「<b>' + esc(c.name) + '</b>」を入力してください。</p>' +
       '<input type="text" id="confirmName" aria-label="ルーム名"><button class="btn btn-danger armed" id="doDelete" disabled>削除する</button><p class="msg" id="dmsg"></p><button class="btn" data-close>やめる</button>');
