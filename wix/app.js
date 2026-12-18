@@ -772,6 +772,7 @@
         '<label class="field"><span>好きなアーティスト</span><input type="text" id="artists" value="' + esc(p.artists) + '" placeholder="カンマ区切りで"></label>' +
         '<label class="field"><span>やってみたい曲</span><input type="text" id="songs" value="' + esc(p.wantSongs) + '"></label>' +
         '<label class="field"><span>ひとこと</span><textarea id="bio">' + esc(p.bio) + '</textarea></label>' +
+        '<label class="row small"><input type="checkbox" id="digest"' + (p.digestOff === true ? '' : ' checked') + '> 新しい投稿や招待があった日は、夜にまとめてメールで知らせてもらう(1日1回まで)</label>' +
         '<button class="btn btn-accent" id="save">' + (first ? 'はじめる' : '保存する') + '</button><p class="msg" id="msg"></p></div>', first ? '' : 'user');
 
       $$('#level .chip').forEach(function (b) { b.onclick = function () { $$('#level .chip').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); }; });
@@ -789,7 +790,8 @@
         var data = {
           nickname: nick, main: $('#main').value, sub: $('#sub').value, level: lv ? lv.dataset.v : '',
           genres: $$('input[name=genres]:checked').map(function (x) { return x.value; }),
-          artists: $('#artists').value.trim(), wantSongs: $('#songs').value.trim(), bio: $('#bio').value.trim(), photo: photo
+          artists: $('#artists').value.trim(), wantSongs: $('#songs').value.trim(), bio: $('#bio').value.trim(), photo: photo,
+          digestOff: !$('#digest').checked
         };
         var btn = this; btn.disabled = true;
         call('saveMyProfile', data).then(function () {

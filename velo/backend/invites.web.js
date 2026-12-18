@@ -64,9 +64,10 @@ export const getMyProfile = webMethod(Permissions.SiteMember, async () => {
 export const saveMyProfile = webMethod(Permissions.SiteMember, async (data) => {
   const me = await currentMember.getMember();
   const p = await ensureProfile(me);
-  const allowed = ['nickname', 'main', 'sub', 'level', 'genres', 'artists', 'wantSongs', 'bio', 'photo'];
+  const allowed = ['nickname', 'main', 'sub', 'level', 'genres', 'artists', 'wantSongs', 'bio', 'photo', 'digestOff'];
   if (data.photo && (String(data.photo).indexOf('data:image/') !== 0 || data.photo.length > 200000)) throw new Error('写真が大きすぎます');
   allowed.forEach((k) => { if (data[k] !== undefined) p[k] = data[k]; });
+  p.digestOff = data.digestOff === true;
   p.profileDone = true;
   return wixData.update('MusicProfile', p, SUPPRESS);
 });

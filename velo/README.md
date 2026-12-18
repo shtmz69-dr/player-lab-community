@@ -53,6 +53,7 @@ Wixエディタ左の「コード」パネルには、置き場所が3つあり�
 | `backend/chat.web.js` | ルームのチャット(読む・送る・管理者の非表示) | `listMessages` `sendMessage` `uploadChunk` `hideMessage` |
 | `backend/people.web.js` | コミュニティのメンバー一覧、相手のプロフィール、ルームの参加者、ルームに招待(本人が承諾すると参加) | `listCommunityMembers` `getMemberProfile` `listRoomMembers` `inviteMembersToRoom` |
 | `backend/notify.web.js` | 管理者のお知らせメール(Wix の自動メール `plc_notice` を使う) | `countRecipients` `sendAnnouncement` |
+| `backend/digest.js` + `backend/jobs.config` | 毎晩20時(日本時間)のまとめメール(自動メール `plc_digest`)。新着や招待がある人だけに送る | `sendDailyDigest` |
 | `backend/moderation.web.js` | メンバー一覧、退会処分、対応の記録 | `listMembers` `removeMember` `listModLog` |
 
 ページ(Wixに作るのは1ページだけ):
