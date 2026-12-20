@@ -142,6 +142,7 @@
       var invites = db.rooms.filter(function (r) { return (r.invitedIds || []).indexOf(me()) >= 0 && r.memberIds.indexOf(me()) < 0; }).map(function (r) { var by = prof((r.invitedBy || {})[me()]); return { _id: r._id, name: r.name, presetName: PRESETS[r.preset].name, memberCount: r.memberIds.length, invitedBy: by ? by.nickname : '' }; });
       return { main: main, owned: cards.filter(function (c) { return c.owned; }), joined: cards.filter(function (c) { return !c.owned; }), open: open, invites: invites };
     },
+    renameRoom: function (rid, name) { var r = room(rid); if (r.ownerId !== me() && !admin(me())) throw new Error('名前を変えられるのは、立ち上げた人と管理者だけです'); name = String(name || '').trim().slice(0, 60); if (!name) throw new Error('名前を入れてください'); r.name = name; return { ok: true, name: name }; },
     updateRoomMemo: function (rid, memo) { var r = room(rid); if (r.memberIds.indexOf(me()) < 0) throw new Error('このルームのメンバーだけが書き換えられます'); r.memo = String(memo || '').slice(0, 3000); return { ok: true, memo: r.memo }; },
     joinPublicRoom: function (rid) { var r = room(rid); if (r.memberIds.indexOf(me()) < 0) r.memberIds.push(me()); return { ok: true, roomId: rid }; },
     getRoom: function (rid) {

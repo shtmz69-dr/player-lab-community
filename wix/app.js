@@ -590,7 +590,8 @@
       frame('<div class="card room-head">' +
         '<div class="row"><a class="btn btn-sm" href="#/home">← ホーム</a>' + (room.isMain ? '<span class="tag">全体ルーム</span>' : '') +
         '<span class="tag tag-gray">' + esc(room.presetName) + '</span><button class="btn btn-sm" id="members">参加者 ' + room.memberCount + '人</button></div>' +
-        '<h1>' + esc(room.name) + '</h1>' +
+        '<div class="row room-title"><h1 id="roomName">' + esc(room.name) + '</h1>' +
+        (room.owned || room.isAdmin ? '<button class="link-btn" id="rename">名前を変える</button>' : '') + '</div>' +
         (room.nextEventId ? '<p class="small">次の予定:' + esc(fmt(room.nextStart)) + (room.nextPlace ? ' ・ ' + esc(room.nextPlace) : '') + '</p>' : '') +
         '<div class="actions">' +
         (room.nextEventId ? '<a class="btn btn-sm" href="#/event/' + esc(room.nextEventId) + '">出欠</a>' : '') +
@@ -608,6 +609,21 @@
 
       if ($('#invite')) $('#invite').onclick = function () { inviteModal({ _id: room._id, name: room.name, isMain: room.isMain }); };
       $('#members').onclick = function () { membersModal(room._id); };
+      if ($('#rename')) $('#rename').onclick = function () {
+        var m = modal('<h2>ルームの名前を変える</h2>' +
+          '<label class="field"><span>新しい名前</span><input type="text" id="newName" maxlength="60" value="' + esc(room.name) + '"></label>' +
+          '<button class="btn btn-accent" id="saveName">変更する</button><p class="msg" id="nameMsg"></p><button class="btn" data-close>やめる</button>');
+        var input = m.querySelector('#newName'); input.focus(); input.select();
+        m.querySelector('#saveName').onclick = function () {
+          var btn = this, v = input.value.trim();
+          if (!v) { m.querySelector('#nameMsg').textContent = '名前を入れてください'; return; }
+          btn.disabled = true;
+          call('renameRoom', room._id, v).then(function (r) {
+            room.name = r.name; $('#roomName').textContent = r.name;
+            m.remove(); toast('名前を変えました');
+          }).catch(function (e) { m.querySelector('#nameMsg').textContent = errMsg(e); btn.disabled = false; });
+        };
+      };
       $('#memo').onclick = function () {
         if (!room.isMember) {
           modal('<h2>メモ</h2><p class="small" style="white-space:pre-wrap">' + (esc(room.memo) || 'まだありません') + '</p><button class="btn" data-close>閉じる</button>');

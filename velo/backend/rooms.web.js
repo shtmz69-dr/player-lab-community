@@ -263,3 +263,16 @@ async function removeAll(collection, field, value) {
   const res = await wixData.query(collection).eq(field, value).limit(1000).find(SUPPRESS);
   if (res.items.length) await wixData.bulkRemove(collection, res.items.map((i) => i._id), SUPPRESS);
 }
+
+// ルームの名前を変える(立ち上げた人と管理者だけ)
+export const renameRoom = webMethod(Permissions.SiteMember, async (roomId, name) => {
+  const me = await currentMember.getMember();
+  const room = await wixData.get('Rooms', roomId, SUPPRESS);
+  if (!room) throw new Error('ルームが見つかりません');
+  if (room.ownerId !== me._id && !(await isAdmin(me._id))) throw new Error('名前を変えられるのは、立ち上げた人と管理者だけです');
+  name = String(name || '').trim().slice(0, 60);
+  if (!name) throw new Error('名前を入れてください');
+  room.name = name;
+  await wixData.update('Rooms', room, SUPPRESS);
+  return { ok: true, name };
+});

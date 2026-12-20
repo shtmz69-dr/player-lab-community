@@ -84,6 +84,8 @@ h3 { font-size: 16px; line-height: 1.4; }
 
 /* チャット */
 .room-head { gap: 6px; }
+.room-title { align-items: baseline; }
+.room-title h1 { overflow-wrap: anywhere; }
 .room-head .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .msgs { display: flex; flex-direction: column; gap: 12px; min-height: 120px; }
 .cmsg { display: flex; gap: 8px; align-items: flex-start; max-width: 86%; }
