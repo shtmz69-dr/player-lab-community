@@ -11,7 +11,7 @@ import {
 } from 'backend/invites.web';
 import {
   listPresets, createRoomFromPreset, listMyRooms, joinPublicRoom, getRoom, respondToInvite, updateRoomMemo, renameRoom,
-  addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom
+  addRoomEvent, updateRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom
 } from 'backend/rooms.web';
 import { listMessages, sendMessage, uploadChunk, hideMessage, deleteMessage } from 'backend/chat.web';
 import { listCommunityMembers, getMemberProfile, listRoomMembers, inviteMembersToRoom } from 'backend/people.web';
@@ -24,7 +24,7 @@ const BACKEND = {
   getMyCommunityStatus, getMyProfile, saveMyProfile, createInviteLink, getInvite,
   joinWithInvite, applyToCommunity, listPending, approveApplicant,
   listPresets, createRoomFromPreset, listMyRooms, joinPublicRoom, getRoom, respondToInvite, updateRoomMemo, renameRoom,
-  addRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom,
+  addRoomEvent, updateRoomEvent, deleteRoomEvent, deleteRoom, listAllRooms, setMainRoom,
   listMessages, sendMessage, uploadChunk, hideMessage, deleteMessage,
   listCommunityMembers, getMemberProfile, listRoomMembers, inviteMembersToRoom,
   getEventDetail, answerRsvp,

@@ -75,12 +75,17 @@
     });
   }
 
-  function whenFields(prefix) {
-    var hours = '', mins = '';
-    for (var h = 6; h <= 23; h++) hours += '<option' + (h === 19 ? ' selected' : '') + '>' + pad(h) + '</option>';
-    ['00', '15', '30', '45'].forEach(function (m) { mins += '<option>' + m + '</option>'; });
+  // value に日時を渡すと、その日時が入った状態で出す(編集用)
+  function whenFields(prefix, value) {
+    var d = value ? new Date(value) : null;
+    var selH = d ? d.getHours() : 19, selM = d ? pad(d.getMinutes()) : '00';
+    var hours = '', mins = '', minList = ['00', '15', '30', '45'];
+    for (var h = (d && d.getHours() < 6 ? 0 : 6); h <= 23; h++) hours += '<option' + (h === selH ? ' selected' : '') + '>' + pad(h) + '</option>';
+    if (minList.indexOf(selM) < 0) minList.push(selM);
+    minList.sort().forEach(function (m) { mins += '<option' + (m === selM ? ' selected' : '') + '>' + m + '</option>'; });
+    var dateVal = d ? d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) : '';
     return '<div class="when when-dt">' +
-      '<label class="field"><span>日付</span><input type="date" id="' + prefix + 'Date"></label>' +
+      '<label class="field"><span>日付</span><input type="date" id="' + prefix + 'Date" value="' + dateVal + '"></label>' +
       '<label class="field"><span>時</span><select id="' + prefix + 'Hour">' + hours + '</select></label>' +
       '<label class="field"><span>分</span><select id="' + prefix + 'Min">' + mins + '</select></label></div>';
   }
@@ -157,6 +162,7 @@
     if (h[0] === 'room' && h[1]) return viewRoom(h[1]);
     if (h[0] === 'member' && h[1]) return viewMember(h[1]);
     if (h[0] === 'event' && h[1]) return viewEvent(h[1]);
+    if (h[0] === 'editevent' && h[1]) return viewEditEvent(h[1]);
     if (h[0] === 'add' && h[1]) return viewAddEvent(h[1]);
     if (h[0] === 'profile') return viewProfile(false);
     if (h[0] === 'admin' && me.role === 'admin') return viewAdmin(h[1] || 'pending');
@@ -442,6 +448,35 @@
     };
   }
 
+  /* ---------- 予定を編集 ---------- */
+  function viewEditEvent(id) {
+    loading();
+    call('getEventDetail', id).then(function (ev) {
+      if (!ev || !ev.canDelete) return frame('<div class="card"><h2>この予定は編集できません</h2><p class="small muted">編集できるのは、作った人・ルームを立ち上げた人・管理者だけです。</p><a class="btn" href="#/home">ホームへ</a></div>', 'home');
+      var days = Math.max(1, Math.round((new Date(ev.start) - new Date(ev.deadline)) / 864e5));
+      var chips = [[1, '前日'], [3, '3日前'], [7, '1週間前']];
+      if ([1, 3, 7].indexOf(days) < 0) chips.push([days, days + '日前']);
+      frame('<h1>予定を編集</h1><p class="small muted">' + esc(ev.roomName) + '</p><div class="card stack">' +
+        '<label class="field"><span>タイトル</span><input type="text" id="title" maxlength="80" value="' + esc(ev.title) + '"></label>' + whenFields('e', ev.start) +
+        '<label class="field"><span>場所</span><input type="text" id="place" value="' + esc(ev.place || '') + '"></label>' +
+        '<fieldset class="field"><legend>出欠の締切</legend><div class="chips" id="dl">' + chips.map(function (c) {
+          return '<button type="button" class="chip' + (c[0] === days ? ' on' : '') + '" data-v="' + c[0] + '">' + c[1] + '</button>';
+        }).join('') + '</div></fieldset>' +
+        '<p class="small muted">これまでの出欠の回答は、そのまま残ります。日時や場所を大きく変えたときは、チャットでも一言伝えましょう。</p>' +
+        '<button class="btn btn-accent" id="save">変更を保存</button><p class="msg" id="msg"></p></div>' +
+        '<a class="btn" href="#/event/' + esc(id) + '">やめる</a>', 'home');
+      $$('#dl .chip').forEach(function (b) { b.onclick = function () { $$('#dl .chip').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); }; });
+      $('#save').onclick = function () {
+        var start = readWhen('e');
+        if (!start) { $('#msg').textContent = '日付を選んでください'; return; }
+        var btn = this; btn.disabled = true;
+        call('updateRoomEvent', id, $('#title').value.trim(), start, $('#place').value.trim(), Number($('#dl .on').dataset.v))
+          .then(function () { toast('予定を変更しました'); go('#/event/' + id); })
+          .catch(function (e) { $('#msg').textContent = errMsg(e); btn.disabled = false; });
+      };
+    }).catch(fail);
+  }
+
   /* ---------- イベントと出欠 ---------- */
   function viewEvent(id) {
     loading();
@@ -463,6 +498,7 @@
         '<button class="btn btn-accent" id="send">' + (answer == null ? '回答する' : '回答を変える') + '</button><p class="msg" id="msg"></p></div>'
           : '<div class="empty">このルームのメンバーになると、出欠を答えられます。</div>') +
         (S.me.role === 'admin' ? '<button class="btn" id="notify">このイベントをメールで知らせる</button>' : '') +
+        (ev.canDelete ? '<a class="btn" href="#/editevent/' + esc(ev._id) + '">予定を編集</a>' : '') +
         (ev.canDelete ? '<button class="btn btn-danger" id="del">このイベントを削除</button>' : '') +
         '<a class="btn" href="#/home">ホームへ</a>', 'home');
       $('#chat').onclick = function () { go('#/room/' + ev.roomId); };

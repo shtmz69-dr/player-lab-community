@@ -276,3 +276,21 @@ export const renameRoom = webMethod(Permissions.SiteMember, async (roomId, name)
   await wixData.update('Rooms', room, SUPPRESS);
   return { ok: true, name };
 });
+
+// 予定を編集する(作った人・ルームを立ち上げた人・管理者)。出欠の回答はそのまま残す
+export const updateRoomEvent = webMethod(Permissions.SiteMember, async (eventId, title, start, place, deadlineDays) => {
+  const me = await currentMember.getMember();
+  const ev = await wixData.get('RoomEvents', eventId, SUPPRESS);
+  if (!ev) throw new Error('予定が見つかりません');
+  const room = await wixData.get('Rooms', ev.roomId, SUPPRESS);
+  const admin = await isAdmin(me._id);
+  if (ev.createdBy !== me._id && (!room || room.ownerId !== me._id) && !admin) throw new Error('編集できるのは、作った人・ルームを立ち上げた人・管理者だけです');
+  const d = new Date(start);
+  if (isNaN(d.getTime())) throw new Error('日時を選んでください');
+  ev.title = String(title || '').trim().slice(0, 80) || (room ? room.name : ev.title);
+  ev.start = d;
+  ev.place = String(place || '').trim().slice(0, 100);
+  ev.deadline = new Date(d.getTime() - (Number(deadlineDays) || 3) * DAY);
+  await wixData.update('RoomEvents', ev, SUPPRESS);
+  return { ok: true };
+});

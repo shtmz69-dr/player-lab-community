@@ -191,6 +191,11 @@
     },
     hideMessage: function (mid, hide) { if (!admin(me())) throw new Error('管理者だけが使えます'); var m = db.messages.find(function (x) { return x._id === mid; }); m.hidden = hide !== false; m.upd = Date.now(); log(m.hidden ? 'hide-message' : 'show-message', m.memberId, m.text || '(画像)'); return { ok: true }; },
     addRoomEvent: function (rid, title, start, place, days) { var r = room(rid); var e = { _id: id(), roomId: rid, title: title || r.name, start: new Date(start).getTime(), place: place, deadline: new Date(start).getTime() - (days || 3) * DAY, createdBy: me() }; db.events.push(e); return e; },
+    updateRoomEvent: function (eid, title, start, place, days) {
+      var e = db.events.find(function (x) { return x._id === eid; }); if (!e) throw new Error('予定が見つかりません');
+      var r = room(e.roomId); if (e.createdBy !== me() && r.ownerId !== me() && !admin(me())) throw new Error('編集できるのは、作った人・ルームを立ち上げた人・管理者だけです');
+      e.title = title || r.name; e.start = new Date(start).getTime(); e.place = place; e.deadline = e.start - (days || 3) * DAY; return { ok: true };
+    },
     deleteRoomEvent: function (eid) { db.events = db.events.filter(function (e) { return e._id !== eid; }); return { ok: true }; },
     deleteRoom: function (rid, reason) { var r = room(rid); if (r.ownerId !== me() && !admin(me())) throw new Error('削除できません'); db.rooms = db.rooms.filter(function (x) { return x._id !== rid; }); if (r.ownerId !== me()) log('delete-room', r.ownerId, r.name + ' 理由: ' + reason); return { ok: true }; },
     listAllRooms: function () { return db.rooms.map(function (r) { return { _id: r._id, name: r.name, memberCount: r.memberIds.length, visibility: r.visibility, isMain: !!r.isMain }; }); },
