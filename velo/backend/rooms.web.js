@@ -67,8 +67,8 @@ export const listMyRooms = webMethod(Permissions.SiteMember, async () => {
     // 未読の数と、最新のメッセージ
     const since = lastRead[room._id] ? new Date(lastRead[room._id]) : new Date(0);
     const unread = await wixData.query('RoomMessages').eq('roomId', room._id).gt('_createdDate', since)
-      .ne('memberId', me._id).ne('hidden', true).count(SUPPRESS);
-    const last = await wixData.query('RoomMessages').eq('roomId', room._id).ne('hidden', true)
+      .ne('memberId', me._id).ne('hidden', true).ne('deleted', true).count(SUPPRESS);
+    const last = await wixData.query('RoomMessages').eq('roomId', room._id).ne('hidden', true).ne('deleted', true)
       .descending('_createdDate').limit(1).find(SUPPRESS);
     let lastMessage = null;
     if (last.items[0]) {

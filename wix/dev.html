@@ -127,7 +127,7 @@
         var mine = ans.find(function (a) { return a.memberId === me(); });
         var have = ans.filter(function (a) { return a.answer === 0; }).map(function (a) { return a.part; });
         var lr = (db.lastRead[me()] || {})[r._id] || 0;
-        var rm = db.messages.filter(function (m) { return m.roomId === r._id && !m.hidden; });
+        var rm = db.messages.filter(function (m) { return m.roomId === r._id && !m.hidden && !m.deleted; });
         var lm = rm[rm.length - 1];
         var lp = lm && prof(lm.memberId);
         return { _id: r._id, name: r.name, presetName: pr.name,
@@ -154,11 +154,11 @@
     },
     listMessages: function (rid, since) {
       var adm = admin(me()); var s = since ? new Date(since).getTime() : -1;
-      var list = db.messages.filter(function (m) { return m.roomId === rid && m.date > s; });
+      var list = db.messages.filter(function (m) { return m.roomId === rid && (m.upd || m.date) > s; });
       var people = {}; list.forEach(function (m) { var p = prof(m.memberId) || {}; people[m.memberId] = { nickname: p.nickname || '', photo: p.photo || '' }; });
       if (list.length || !since) { db.lastRead[me()] = db.lastRead[me()] || {}; db.lastRead[me()][rid] = Date.now(); }
       return { me: me(), isAdmin: adm, people: people, messages: list.map(function (m) {
-        return { _id: m._id, memberId: m.memberId, date: new Date(m.date).toISOString(), hidden: !!m.hidden, text: m.hidden && !adm ? '' : m.text, image: m.hidden && !adm ? '' : (m.image || ''), file: m.hidden && !adm ? '' : (m.file || ''), fileName: m.fileName || '', fileSize: m.fileSize || 0 }; }) };
+        return { _id: m._id, memberId: m.memberId, date: new Date(m.date).toISOString(), updated: new Date(m.upd || m.date).toISOString(), deleted: !!m.deleted, hidden: !!m.hidden, text: m.hidden && !adm ? '' : m.text, image: m.hidden && !adm ? '' : (m.image || ''), file: m.hidden && !adm ? '' : (m.file || ''), fileName: m.fileName || '', fileSize: m.fileSize || 0 }; }) };
     },
     uploadChunk: function (uid, idx, data) { chunks[uid] = chunks[uid] || []; chunks[uid][idx] = data; return { ok: true }; },
     sendMessage: function (rid, text, image, file) {
@@ -174,6 +174,12 @@
       var m = { _id: id(), roomId: rid, memberId: me(), text: text, image: image || '', file: f ? f.url : '', fileName: f ? f.name : '', fileSize: f ? f.size : 0, date: Date.now() };
       db.messages.push(m); return { _id: m._id };
     },
+    deleteMessage: function (mid) {
+      var m = db.messages.find(function (x) { return x._id === mid; }); if (!m || m.deleted) return { ok: true };
+      if (m.memberId !== me() && !admin(me())) throw new Error('削除できるのは、書いた本人と管理者だけです');
+      if (m.memberId !== me()) log('delete-message', m.memberId, m.text || '(画像)');
+      Object.assign(m, { deleted: true, text: '', image: '', file: '', fileName: '', fileSize: 0, upd: Date.now() }); return { ok: true };
+    },
     listCommunityMembers: function () { return db.profiles.filter(function (p) { return p.communityStatus === 'active' && p.profileDone && p.memberId !== me(); }).map(card); },
     getMemberProfile: function (mid) { var p = prof(mid); if (!p || p.communityStatus !== 'active') return null; return Object.assign(card(p), { photo: p.photo || '', genres: p.genres || [], artists: p.artists || '', wantSongs: p.wantSongs || '', bio: p.bio || '' }); },
     listRoomMembers: function (rid) { var r = room(rid); return r.memberIds.concat(r.invitedIds || []).map(prof).filter(function (p) { return p && p.communityStatus === 'active'; }).map(function (p) { return Object.assign(card(p), { photo: p.photo || '', owner: p.memberId === r.ownerId, invited: r.memberIds.indexOf(p.memberId) < 0 }); }); },
@@ -183,7 +189,7 @@
       r.invitedIds = r.invitedIds.filter(function (x) { return x !== me(); }); if (accept && r.memberIds.indexOf(me()) < 0) r.memberIds.push(me());
       return { ok: true, roomId: rid, joined: !!accept };
     },
-    hideMessage: function (mid, hide) { if (!admin(me())) throw new Error('管理者だけが使えます'); var m = db.messages.find(function (x) { return x._id === mid; }); m.hidden = hide !== false; log(m.hidden ? 'hide-message' : 'show-message', m.memberId, m.text || '(画像)'); return { ok: true }; },
+    hideMessage: function (mid, hide) { if (!admin(me())) throw new Error('管理者だけが使えます'); var m = db.messages.find(function (x) { return x._id === mid; }); m.hidden = hide !== false; m.upd = Date.now(); log(m.hidden ? 'hide-message' : 'show-message', m.memberId, m.text || '(画像)'); return { ok: true }; },
     addRoomEvent: function (rid, title, start, place, days) { var r = room(rid); var e = { _id: id(), roomId: rid, title: title || r.name, start: new Date(start).getTime(), place: place, deadline: new Date(start).getTime() - (days || 3) * DAY, createdBy: me() }; db.events.push(e); return e; },
     deleteRoomEvent: function (eid) { db.events = db.events.filter(function (e) { return e._id !== eid; }); return { ok: true }; },
     deleteRoom: function (rid, reason) { var r = room(rid); if (r.ownerId !== me() && !admin(me())) throw new Error('削除できません'); db.rooms = db.rooms.filter(function (x) { return x._id !== rid; }); if (r.ownerId !== me()) log('delete-room', r.ownerId, r.name + ' 理由: ' + reason); return { ok: true }; },

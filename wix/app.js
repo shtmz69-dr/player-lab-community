@@ -648,24 +648,35 @@
       function msgHtml(m) {
         var mine = m.memberId === C.me, p = C.people[m.memberId] || {};
         var body;
-        if (m.hidden && !C.admin) body = '<span class="muted small">(管理者が非表示にしました)</span>';
+        if (m.deleted) body = '<span class="muted small">(このメッセージは削除されました)</span>';
+        else if (m.hidden && !C.admin) body = '<span class="muted small">(管理者が非表示にしました)</span>';
         else body = (m.text ? '<div>' + textHtml(m.text) + '</div>' : '') +
           (m.image ? '<button class="msg-img" data-src="' + esc(m.image) + '"><img alt="送られた画像" src="' + esc(m.image) + '" loading="lazy"></button>' : '') +
           (m.file ? '<a class="file-card" href="' + esc(m.file) + '" target="_blank" rel="noopener"><span class="file-ico">PDF</span><span><b>' + esc(m.fileName || 'ファイル.pdf') + '</b><span class="xsmall muted"> ' + fmtSize(m.fileSize || 0) + ' ・ 開く</span></span></a>' : '');
-        var tools = C.admin ? ' <button class="link-btn" data-hide="' + esc(m._id) + '" data-on="' + (m.hidden ? '0' : '1') + '">' + (m.hidden ? '表示に戻す' : '非表示') + '</button>' : '';
+        var tools = '';
+        if (!m.deleted && (mine || C.admin)) tools += ' <button class="link-btn" data-del="' + esc(m._id) + '">削除</button>';
+        if (!m.deleted && C.admin) tools += ' <button class="link-btn" data-hide="' + esc(m._id) + '" data-on="' + (m.hidden ? '0' : '1') + '">' + (m.hidden ? '表示に戻す' : '非表示') + '</button>';
         return '<div class="cmsg' + (mine ? ' mine' : '') + '" data-id="' + esc(m._id) + '">' + (mine ? '' : '<button class="av-btn" data-member="' + esc(m.memberId) + '" aria-label="' + esc(p.nickname || '') + 'のプロフィール">' + avatar(p) + '</button>') +
           '<div class="msg-col">' + (mine ? '' : '<div class="xsmall muted">' + esc(p.nickname || '') + '</div>') +
-          '<div class="bubble' + (m.hidden ? ' is-hidden' : '') + '">' + (m.hidden && C.admin ? '<span class="tag tag-warn">非表示中</span> ' : '') + body + '</div>' +
+          '<div class="bubble' + (m.hidden || m.deleted ? ' is-hidden' : '') + '">' + (m.hidden && C.admin && !m.deleted ? '<span class="tag tag-warn">非表示中</span> ' : '') + body + '</div>' +
           '<div class="xsmall muted">' + esc(msgTime(m.date)) + tools + '</div></div></div>';
       }
       function add(list, people) {
         Object.assign(C.people, people || {});
-        var stick = nearBottom(), html = '', mineAdded = false;
+        var stick = nearBottom(), html = '', mineAdded = false, changed = false;
         list.forEach(function (m) {
-          if (C.ids[m._id]) return;
-          C.ids[m._id] = 1; html += msgHtml(m); C.last = m.date;
+          var stamp = m.updated || m.date;
+          if (!C.last || new Date(stamp) > new Date(C.last)) C.last = stamp;
+          if (C.ids[m._id]) {
+            // すでに出ているメッセージが削除・非表示などで変わったときは、その場で入れ替える
+            var old = box.querySelector('[data-id="' + m._id + '"]');
+            if (old) { old.outerHTML = msgHtml(m); changed = true; }
+            return;
+          }
+          C.ids[m._id] = 1; html += msgHtml(m);
           if (m.memberId === C.me) mineAdded = true;
         });
+        if (changed) bindMsgs();
         if (!html) return;
         var empty = $('.msgs-empty', box); if (empty) empty.remove();
         box.insertAdjacentHTML('beforeend', html);
@@ -677,10 +688,16 @@
           b.onclick = function () { modal('<img class="full-img" alt="送られた画像" src="' + esc(b.dataset.src) + '"><button class="btn" data-close>閉じる</button>'); };
         });
         $$('[data-member]', box).forEach(function (b) { b.onclick = function () { go('#/member/' + b.dataset.member); }; });
+        $$('[data-del]', box).forEach(function (b) {
+          if (b.dataset.bound) return; b.dataset.bound = 1;
+          twoTap(b, 'もう一度で削除', function () {
+            call('deleteMessage', b.dataset.del).then(function () { toast('削除しました'); return poll(); }).catch(function (e) { toast(errMsg(e)); });
+          });
+        });
         $$('[data-hide]', box).forEach(function (b) {
           if (b.dataset.bound) return; b.dataset.bound = 1;
           twoTap(b, b.dataset.on === '1' ? 'もう一度で非表示' : 'もう一度で戻す', function () {
-            call('hideMessage', b.dataset.hide, b.dataset.on === '1', '').then(reload).catch(function (e) { toast(errMsg(e)); });
+            call('hideMessage', b.dataset.hide, b.dataset.on === '1', '').then(function () { return poll(); }).catch(function (e) { toast(errMsg(e)); });
           });
         });
       }
@@ -940,7 +957,7 @@
     if (tab === 'notice') return noticeTab(show);
 
     if (tab === 'log') return call('listModLog').then(function (list) {
-      var names = { 'approve-member': '承認', 'remove-member': '退会', 'delete-room': 'ルーム削除', 'delete-event': 'イベント削除', 'set-main-room': '全体ルームの指定', 'announce': 'お知らせメール', 'hide-message': 'メッセージを非表示', 'show-message': 'メッセージを再表示' };
+      var names = { 'approve-member': '承認', 'remove-member': '退会', 'delete-room': 'ルーム削除', 'delete-event': 'イベント削除', 'set-main-room': '全体ルームの指定', 'delete-message': 'メッセージを削除', 'announce': 'お知らせメール', 'hide-message': 'メッセージを非表示', 'show-message': 'メッセージを再表示' };
       show('<div class="card">' + (list.length ? list.map(function (l) {
         return '<div class="list-row"><div class="grow"><span class="xsmall muted">' + esc(fmt(l.date)) + '</span> <b>' + esc(names[l.action] || l.action) + '</b><div class="small">' + esc(l.detail) + '</div></div></div>';
       }).join('') : '<p class="muted small">記録はまだありません。</p>') + '</div>');

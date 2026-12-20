@@ -41,7 +41,7 @@ export function buildDigests(profiles, rooms, messages, now) {
 // jobs.config から呼ばれる
 export async function sendDailyDigest() {
   const now = Date.now();
-  const messages = (await wixData.query('RoomMessages').gt('_createdDate', new Date(now - DAY)).ne('hidden', true).limit(1000).find(SUPPRESS)).items;
+  const messages = (await wixData.query('RoomMessages').gt('_createdDate', new Date(now - DAY)).ne('hidden', true).ne('deleted', true).limit(1000).find(SUPPRESS)).items;
   const rooms = (await wixData.query('Rooms').limit(1000).find(SUPPRESS)).items;
   const profiles = (await wixData.query('MusicProfile').eq('communityStatus', 'active').limit(1000).find(SUPPRESS)).items;
   const list = buildDigests(profiles, rooms, messages, now);

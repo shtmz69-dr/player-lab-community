@@ -33,7 +33,8 @@ async function openRoom(roomId, me) {
   return { room, admin };
 }
 
-// メッセージを読む。since(前回読んだ最後の時刻)があれば、それより新しいものだけ
+// メッセージを読む。since(前回読んだ最後の時刻)があれば、それより後に「書かれた・変わった」ものだけ
+// (削除や非表示も、ほかの人の画面にすぐ反映されるように、更新日時で見る)
 export const listMessages = webMethod(Permissions.SiteMember, async (roomId, since) => {
   const me = await currentMember.getMember();
   const { admin } = await openRoom(roomId, me);
@@ -41,7 +42,7 @@ export const listMessages = webMethod(Permissions.SiteMember, async (roomId, sin
   let q = wixData.query('RoomMessages').eq('roomId', roomId);
   let items;
   if (since) {
-    items = (await q.gt('_createdDate', new Date(since)).ascending('_createdDate').limit(100).find(SUPPRESS)).items;
+    items = (await q.gt('_updatedDate', new Date(since)).ascending('_createdDate').limit(100).find(SUPPRESS)).items;
   } else {
     items = (await q.descending('_createdDate').limit(100).find(SUPPRESS)).items.reverse();
   }
@@ -72,6 +73,8 @@ export const listMessages = webMethod(Permissions.SiteMember, async (roomId, sin
       _id: m._id,
       memberId: m.memberId,
       date: m._createdDate,
+      updated: m._updatedDate,
+      deleted: !!m.deleted,
       hidden: !!m.hidden,
       // 非表示のメッセージは、管理者にだけ中身を見せる
       text: m.hidden && !admin ? '' : (m.text || ''),
@@ -147,6 +150,20 @@ export const sendMessage = webMethod(Permissions.SiteMember, async (roomId, text
     hidden: false
   }, SUPPRESS);
   return { _id: saved._id, date: saved._createdDate };
+});
+
+// メッセージを削除する(書いた本人か管理者)。中身を消して「削除しました」だけ残す
+export const deleteMessage = webMethod(Permissions.SiteMember, async (messageId) => {
+  const me = await currentMember.getMember();
+  const m = await wixData.get('RoomMessages', messageId, SUPPRESS);
+  if (!m || m.deleted) return { ok: true };
+  const admin = await isAdmin(me._id);
+  if (m.memberId !== me._id && !admin) throw new Error('削除できるのは、書いた本人と管理者だけです');
+  const before = (m.text || (m.fileName ? '(PDF) ' + m.fileName : '(画像)')).slice(0, 40);
+  Object.assign(m, { deleted: true, deletedBy: me._id, text: '', image: '', file: '', fileName: '', fileSize: 0 });
+  await wixData.update('RoomMessages', m, SUPPRESS);
+  if (m.memberId !== me._id) await logAction(me._id, 'delete-message', m.memberId, before);
+  return { ok: true };
 });
 
 // 管理者:メッセージを非表示にする(消さずに残す)/元に戻す
