@@ -19,4 +19,7 @@ export const PRESETS = {
               memo: '' }
 };
 
-export const PARTS = ['Dr', 'Ba', 'Gt', 'Key', 'Vo'];
+// 出欠で選べるパート
+export const PARTS = ['Dr', 'Ba', 'Gt', 'Key', 'Vo', 'Sax'];
+// 「〇〇 募集中」と出すパート(いないと困る基本のパート。サックスなどは入れない)
+export const CORE_PARTS = ['Dr', 'Ba', 'Gt', 'Key', 'Vo'];

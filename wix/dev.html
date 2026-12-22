@@ -28,7 +28,8 @@
 <iframe id="app" src="frame.html" title="Player Lab Community"></iframe>
 <script>
 (function () {
-  var PARTS = ['Dr', 'Ba', 'Gt', 'Key', 'Vo'];
+  var PARTS = ['Dr', 'Ba', 'Gt', 'Key', 'Vo', 'Sax'];
+  var CORE_PARTS = ['Dr', 'Ba', 'Gt', 'Key', 'Vo'];
   var PRESETS = {
     session: { name: 'セッション会', options: ['参加', '見学', '今回パス'], parts: true },
     band: { name: 'バンド結成', options: ['入りたい', '興味あり', '今回パス'], parts: true },
@@ -135,7 +136,7 @@
           lastMessage: lm ? { name: lm.memberId === me() ? 'あなた' : (lp && lp.nickname) || '', text: lm.text ? lm.text.slice(0, 40) : '(画像)', date: new Date(lm.date).toISOString() } : null, owned: r.ownerId === me(), isMain: !!r.isMain, memberCount: r.memberIds.length,
           nextEventId: next ? next._id : null, nextStart: next ? new Date(next.start).toISOString() : null, nextPlace: next ? next.place : '',
           myRsvp: mine ? pr.options[mine.answer] : null, waiting: next ? Math.max(0, r.memberIds.length - ans.length) : 0,
-          missing: next && pr.parts ? PARTS.filter(function (p) { return have.indexOf(p) < 0; }) : [] };
+          missing: next && pr.parts ? CORE_PARTS.filter(function (p) { return have.indexOf(p) < 0; }) : [] };
       });
       var main = cards.find(function (c) { return c.isMain; }) || null; cards = cards.filter(function (c) { return !c.isMain; });
       var open = db.rooms.filter(function (r) { return r.visibility === 'PUBLIC' && r.memberIds.indexOf(me()) < 0 && !r.isMain; }).map(function (r) { return { _id: r._id, name: r.name, presetName: PRESETS[r.preset].name, memberCount: r.memberIds.length }; });
@@ -210,7 +211,7 @@
       var mine = ans.find(function (a) { return a.memberId === me(); });
       return { _id: e._id, title: e.title, start: new Date(e.start).toISOString(), place: e.place, deadline: new Date(e.deadline).toISOString(), roomId: r._id, roomName: r.name, slug: r.slug,
         isMember: r.memberIds.indexOf(me()) >= 0, canDelete: e.createdBy === me() || r.ownerId === me() || admin(me()), options: pr.options, usesParts: pr.parts,
-        counts: counts, missing: pr.parts ? PARTS.filter(function (p) { return !counts[p]; }) : [], answeredCount: ans.length, myAnswer: mine ? mine.answer : null, myPart: mine ? mine.part : null };
+        counts: counts, missing: pr.parts ? CORE_PARTS.filter(function (p) { return !counts[p]; }) : [], answeredCount: ans.length, myAnswer: mine ? mine.answer : null, myPart: mine ? mine.part : null };
     },
     answerRsvp: function (eid, answer, part, comment) {
       var a = db.rsvp.find(function (x) { return x.eventId === eid && x.memberId === me(); });

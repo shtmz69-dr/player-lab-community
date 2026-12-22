@@ -133,7 +133,7 @@ input[type=date] { -webkit-appearance: none; appearance: none; display: block; l
 .msg.ok { color: var(--good); }
 
 /* パート別の人数 */
-.parts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.parts { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .part { border: 1px solid var(--line); border-radius: 10px; text-align: center; padding: 6px 4px; background: #fff; }
 .part b { display: block; font-size: 18px; }
 .part.zero { background: var(--accent-tint); border-color: #F5C4A8; color: var(--accent-dark); }

@@ -5,7 +5,7 @@
 import { Permissions, webMethod } from 'wix-web-module';
 import { currentMember } from 'wix-members-backend';
 import wixData from 'wix-data';
-import { PRESETS, PARTS } from 'backend/presets';
+import { PRESETS, CORE_PARTS } from 'backend/presets';
 import { SUPPRESS, DAY, getProfile, isAdmin, isActive, logAction, addRoomMember, removeInvite, isRoomMember, inviteActiveMembers } from 'backend/helpers';
 
 // プリセット一覧(「プロジェクトを始める」の選択肢)
@@ -59,7 +59,7 @@ export const listMyRooms = webMethod(Permissions.SiteMember, async () => {
       rsvp = mine ? preset.options[mine.answer] : null;
       if (preset.parts) {
         const parts = answers.items.filter((a) => a.answer === 0).map((a) => a.part);
-        missing = PARTS.filter((p) => parts.indexOf(p) < 0);
+        missing = CORE_PARTS.filter((p) => parts.indexOf(p) < 0);
       }
       waiting = (room.memberIds || []).length - answers.items.length;
     }

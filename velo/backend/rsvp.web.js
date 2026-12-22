@@ -4,7 +4,7 @@
 import { Permissions, webMethod } from 'wix-web-module';
 import { currentMember } from 'wix-members-backend';
 import wixData from 'wix-data';
-import { PRESETS, PARTS } from 'backend/presets';
+import { PRESETS, PARTS, CORE_PARTS } from 'backend/presets';
 import { SUPPRESS, isAdmin } from 'backend/helpers';
 
 // イベントページ用:イベントの中身・出欠の選択肢・パート別の人数・自分の回答
@@ -28,7 +28,7 @@ export const getEventDetail = webMethod(Permissions.SiteMember, async (eventId) 
     roomId: room._id, roomName: room.name, slug: room.slug, isMember,
     canDelete: ev.createdBy === me._id || room.ownerId === me._id || (await isAdmin(me._id)),
     options: preset.options, usesParts: preset.parts,
-    counts, missing: preset.parts ? PARTS.filter((p) => counts[p] === 0) : [],
+    counts, missing: preset.parts ? CORE_PARTS.filter((p) => counts[p] === 0) : [],
     answeredCount: answers.items.length,
     myAnswer: mine ? mine.answer : null, myPart: mine ? mine.part : null
   };

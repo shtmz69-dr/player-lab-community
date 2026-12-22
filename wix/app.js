@@ -8,8 +8,9 @@
 (function () {
   'use strict';
 
-  var PARTS = ['Dr', 'Ba', 'Gt', 'Key', 'Vo'];
-  var INSTRUMENTS = ['ドラム', 'ベース', 'ギター', 'キーボード', 'ボーカル', 'その他'];
+  var PARTS = ['Dr', 'Ba', 'Gt', 'Key', 'Vo', 'Sax'];
+  var CORE_PARTS = ['Dr', 'Ba', 'Gt', 'Key', 'Vo'];
+  var INSTRUMENTS = ['ドラム', 'ベース', 'ギター', 'キーボード', 'ボーカル', 'サックス', 'その他'];
   var LEVELS = ['はじめて', '1年未満', '1〜3年', '3年以上', '講師'];
   var GENRES = ['ロック', 'ジャズ', 'ファンク', 'フュージョン', 'メタル', 'J-POP', 'R&B・ソウル', 'ラテン', 'パンク', 'その他'];
   var REASONS = ['荒らし・迷惑行為', '規約違反', 'なりすまし', '本人の希望', 'その他'];
@@ -484,7 +485,8 @@
       if (!ev) return frame('<div class="card"><h2>このイベントは見られません</h2><p class="small muted">削除されたか、参加していないルームのイベントです。</p><a class="btn" href="#/home">ホームへ</a></div>', 'home');
       var answer = ev.myAnswer;
       var parts = ev.usesParts ? '<div class="parts">' + PARTS.map(function (p) {
-        return '<div class="part' + (ev.counts[p] ? '' : ' zero') + '"><span class="xsmall">' + p + '</span><b>' + ev.counts[p] + '</b></div>';
+        var n = ev.counts[p] || 0;
+        return '<div class="part' + (n || CORE_PARTS.indexOf(p) < 0 ? '' : ' zero') + '"><span class="xsmall">' + p + '</span><b>' + n + '</b></div>';
       }).join('') + '</div>' + (ev.missing.length ? '<p class="missing">' + ev.missing.join('・') + ' 募集中</p>' : '') : '';
       frame('<div class="card"><span class="xsmall muted">' + esc(ev.roomName) + '</span><h1>' + esc(ev.title) + '</h1>' +
         '<p>' + esc(fmt(ev.start)) + (ev.place ? ' ・ ' + esc(ev.place) : '') + '</p>' +
